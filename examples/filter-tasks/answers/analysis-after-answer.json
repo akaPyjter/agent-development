@@ -1,0 +1,10 @@
+{
+  "verdict": "go",
+  "summary": "With your answer the request is clear: the filter is part of the page address.",
+  "questions": [
+    {
+      "text": "Should the chosen filter stay after a reload and after marking a task done?",
+      "answer": "{feedback}"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+diff --git a/app.py b/app.py
+index 3543a28..9cf1445 100644
+--- a/app.py
++++ b/app.py
+@@ -77,9 +77,11 @@ def add_task(title: Annotated[str, Form()] = "") -> RedirectResponse:
+ 
+ 
+ @app.post("/tasks/{task_id}/toggle")
+-def toggle_task(task_id: int) -> RedirectResponse:
++def toggle_task(task_id: int, status: Annotated[str, Form()] = "all") -> RedirectResponse:
+     try:
+         store.toggle(task_id)
+     except KeyError as error:
+         raise HTTPException(404, "No such task") from error
+-    return RedirectResponse("/", status_code=303)
++    status = normalize_status(status)
++    back = "/" if status == "all" else f"/?status={status}"
++    return RedirectResponse(back, status_code=303)

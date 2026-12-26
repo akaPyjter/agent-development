@@ -1,0 +1,21 @@
+"""Problems that are not the fault of the agent's work, so no attempt is counted for them."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+
+class EnvironmentFailure(Exception):
+    """A tool, a command or a repository does not work. The run can be resumed."""
+
+
+class PlanLimitReached(Exception):
+    """The Claude plan has no capacity left until `resets_at`."""
+
+    def __init__(self, resets_at: datetime) -> None:
+        super().__init__(f"Plan usage limit reached, resets at {resets_at:%H:%M}")
+        self.resets_at = resets_at
+
+
+class CallLimitReached(Exception):
+    """The run used all the agent calls you allowed."""

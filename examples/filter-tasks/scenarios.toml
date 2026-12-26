@@ -1,0 +1,88 @@
+# Which prepared answer each role gives. A role's n-th turn takes the n-th name; after the last
+# one the last repeats. A scenario overrides the defaults.
+
+[defaults]
+analyst = ["analysis-go"]
+product_owner = ["story", "story-revised"]
+architect = ["tech-design"]
+developer = ["dev-complete", "dev-followup"]
+qa = ["qa-ok"]
+story_reviewer = ["story-review"]
+design_reviewer = ["design-review"]
+code_reviewer = ["code-review"]
+
+[scenarios.happy]
+title = "Everything goes through"
+description = "Each stage passes the first time. You approve the story and accept the result."
+
+[scenarios.objection]
+title = "The Analyst objects"
+description = "The Analyst has a question first. Answer it, or tell the run to continue anyway."
+analyst = ["analysis-objection", "analysis-after-answer"]
+
+[scenarios.bugs]
+title = "QA finds a bug"
+description = "The first implementation loses the filter. QA catches it; round two fixes it."
+developer = ["dev-with-bug", "dev-fix", "dev-followup"]
+qa = ["qa-bugs", "qa-ok"]
+
+[scenarios.limit]
+title = "Plan limit reached"
+description = "The run pauses before the Developer, as with a used-up plan. Press Resume."
+limit_before = "developer"
+
+[answers.analysis-go]
+output = "answers/analysis-go.json"
+
+[answers.analysis-objection]
+output = "answers/analysis-objection.json"
+
+[answers.analysis-after-answer]
+output = "answers/analysis-after-answer.json"
+
+[answers.story]
+output = "answers/story.json"
+copy = [{ from = "mockups/filter-bar.html", to = "{spec}/mockups/filter-bar.html" }]
+
+[answers.story-revised]
+output = "answers/story-revised.json"
+copy = [{ from = "mockups/filter-bar.html", to = "{spec}/mockups/filter-bar.html" }]
+
+[answers.story-review]
+output = "answers/story-review.json"
+
+[answers.tech-design]
+output = "answers/tech-design.json"
+
+[answers.design-review]
+output = "answers/design-review.json"
+
+[answers.dev-complete]
+output = "answers/dev-complete.json"
+patch = "patches/feature.patch"
+
+[answers.dev-with-bug]
+output = "answers/dev-complete.json"
+patch = "patches/feature-with-bug.patch"
+
+[answers.dev-fix]
+output = "answers/dev-fix.json"
+patch = "patches/bugfix.patch"
+
+[answers.dev-followup]
+output = "answers/dev-followup.json"
+append = { file = "README.md", text = "\n<!-- After review: {feedback} -->\n" }
+
+[answers.qa-ok]
+output = "answers/qa-ok.json"
+copy = [
+    { from = "qa/test_filter_tasks.py", to = "tests/acceptance/test_filter_tasks.py" },
+    { from = "qa/AC-6.png", to = "{spec}/screenshots/AC-6.png" },
+]
+
+[answers.qa-bugs]
+output = "answers/qa-bugs.json"
+copy = [{ from = "qa/test_filter_tasks.py", to = "tests/acceptance/test_filter_tasks.py" }]
+
+[answers.code-review]
+output = "answers/code-review.json"

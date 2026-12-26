@@ -1,0 +1,86 @@
+{% from "_gate.md.j2" import gate_table %}
+{% from "_review.md.j2" import review_list %}
+{% from "_decisions.md.j2" import decision_list %}
+{% set sent_back = last.decisions | selectattr("action", "equalto", "send_back") | list %}
+# Delivery: {{ run.feature }}
+
+- **Branch:** `{{ run.delivered_branch or run.branch }}`
+- **Based on:** `{{ run.base_branch or "detached HEAD" }}` at `{{ run.base_commit[:8] }}`
+- **Status:** {{ "Accepted by you on " ~ (run.accepted_at | stamp) if run.accepted_at else ("Sent back with your comments" if sent_back else ("Waiting for your decision" if last.gate.passed else "Final checks failed")) }}
+- **Developer-QA rounds:** {{ run.round }}
+
+## Check it yourself
+
+```text
+git switch {{ run.delivered_branch or run.branch }}
+{% if profile.setup %}
+{{ profile.setup }}
+{% endif %}
+{% if profile.test %}
+{{ profile.test }}
+{% endif %}
+{% if start %}
+{{ start }}
+{% endif %}
+```
+
+{% if acceptance %}
+Acceptance tests, with the application running and `AGENT_DEV_URL` set to its address:
+
+```text
+{{ acceptance }}
+```
+
+{% endif %}
+## Changed files
+
+{% for path, status in facts.changed_files | dictsort %}
+- `{{ path }}` ({{ {"A": "added", "M": "changed", "D": "removed"}.get(status, status) }})
+{% endfor %}
+
+## Gates
+
+| Gate | Stage | Turn | Result |
+|---|---|---|---|
+{% for gate in gates %}
+| {{ gate.gate }} | {{ gate.stage }} | {{ gate.iteration }} | {{ "passed" if gate.passed else "failed" }} |
+{% endfor %}
+
+## Final checks
+
+{{ gate_table(last.gate) }}
+
+## Open points
+
+{% if run.skipped_checks %}
+- Checks you chose to skip: {{ run.skipped_checks | join(", ") }}
+{% endif %}
+{% for bug in facts.open_bugs %}
+- Open bug, delivered anyway: {{ bug }}
+{% endfor %}
+{% for note in facts.test_changes %}
+- {{ note }}
+{% endfor %}
+{% for finding in facts.open_findings %}
+- Reviewer finding {{ finding }}
+{% endfor %}
+{% if not (run.skipped_checks or facts.open_bugs or facts.test_changes or facts.open_findings) %}
+- None.
+{% endif %}
+
+{% if last.review %}
+## Code review
+
+{{ review_list(last.review) }}
+
+{% endif %}
+{% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
+{% if decisions %}
+## Your decisions
+
+{{ decision_list(decisions) }}
+
+{% endif %}
+## Cost
+
+{{ run.agent_calls }} agent calls, {{ tokens }} tokens, {{ seconds | round(1) }} s of agent time.

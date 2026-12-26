@@ -1,0 +1,181 @@
+"""Data shared by the engine, the stages and the panel."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+class Status(StrEnum):
+    RUNNING = "running"
+    WAITING = "waiting"  # for your decision
+    PAUSED = "paused"  # plan usage limit
+    FAILED = "failed"  # environment problem, can be resumed
+    STOPPED = "stopped"  # cannot go further
+    DONE = "done"
+    ABANDONED = "abandoned"
+
+
+FINAL_STATUSES = (Status.STOPPED, Status.DONE, Status.ABANDONED)
+
+
+class Step(StrEnum):
+    START = "start"
+    ANALYSIS = "analysis"
+    STORY = "story"
+    APPROVAL = "approval"
+    TECH_DESIGN = "tech_design"
+    DEVELOPMENT = "development"
+    QA = "qa"
+    DELIVERY = "delivery"
+    ACCEPTANCE = "acceptance"
+    DONE = "done"
+
+
+class Option(BaseModel):
+    action: str
+    label: str
+    text: Literal["none", "optional", "required"] = "none"  # a note sent with the decision
+    style: str = ""  # primary | danger
+
+
+class Question(BaseModel):
+    """Something only you can decide. A decision answers exactly one question."""
+
+    kind: str
+    title: str
+    message: str = ""
+    options: list[Option]
+    id: str = ""
+
+
+class Decision(BaseModel):
+    question_id: str
+    action: str
+    text: str = ""
+    at: str = Field(default_factory=now)
+
+
+class DecisionRecord(BaseModel):
+    """A decision kept with the run, so the stage documents can show it."""
+
+    stage: str
+    iteration: int
+    kind: str
+    action: str
+    label: str
+    text: str = ""
+    at: str = Field(default_factory=now)
+
+
+class Check(BaseModel):
+    name: str
+    # open_bugs: acceptance tests fail, and you chose to deliver all the same
+    status: Literal["pass", "fail", "skipped", "not_configured", "open_bugs"]
+    detail: str = ""
+
+
+class GateResult(BaseModel):
+    gate: str
+    stage: str
+    iteration: int = 1
+    attempt: int = 1
+    checks: list[Check] = []
+    notes: list[str] = []
+    at: str = Field(default_factory=now)
+
+    @property
+    def passed(self) -> bool:
+        return all(check.status != "fail" for check in self.checks)
+
+    @property
+    def failures(self) -> list[Check]:
+        return [check for check in self.checks if check.status == "fail"]
+
+    def add(self, name: str, ok: bool, detail: str = "") -> None:
+        self.checks.append(Check(name=name, status="pass" if ok else "fail", detail=detail))
+
+
+class Finding(BaseModel):
+    severity: Literal["high", "medium", "low"]
+    file: str
+    quote: str
+    comment: str
+    suggestion: str = ""
+
+
+class Review(BaseModel):
+    """What a reviewer returns. `dropped` is filled in by code, not by the reviewer."""
+
+    summary: str = ""
+    findings: list[Finding] = []
+    dropped: list[str] = []
+
+
+class CallRecord(BaseModel):
+    role: str
+    stage: str
+    model: str
+    effort: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    seconds: float = 0.0
+    at: str = Field(default_factory=now)
+
+
+class Run(BaseModel):
+    id: int  # date and time, so that a number is not used again after a run is gone
+    repo: str
+    feature: str
+    description: str
+    scenario: str | None = None  # None = real agents
+    created_at: str = Field(default_factory=now)
+    updated_at: str = Field(default_factory=now)
+
+    step: Step = Step.START
+    status: Status = Status.RUNNING
+    message: str = ""
+    resume_at: str | None = None
+    question: Question | None = None
+    questions_asked: int = 0
+    bugs_accepted: bool = False  # you chose to deliver although QA still finds bugs
+
+    base_branch: str | None = None
+    base_commit: str | None = None
+    branch: str = ""
+    spec_dir: str = ""
+    delivered_branch: str | None = None
+    dirty_ok: bool = False
+    skipped_checks: list[str] = []
+
+    round: int = 1  # Developer-QA round
+    round_limit: int = 3
+    call_limit: int = 20
+    agent_calls: int = 0
+    iterations: dict[str, int] = {}  # completed turns per stage
+    feedback: dict[str, str] = {}  # waiting for the next turn of a stage
+    checkpoint: str | None = None  # commit to return to when a step is repeated
+    approved_story: int | None = None
+    approved_at: str | None = None
+    accepted_at: str | None = None
+
+    history_dir: str = ""  # the run's folder in `.agent-dev/history/` of your repository
+    history_note: str = ""  # why that history is not written or not committed
+    history_saved: bool = False  # it is complete, so the run's folder here can go
+
+    usage: list[CallRecord] = []
+    gates: list[GateResult] = []
+    decisions: list[DecisionRecord] = []
+
+    def latest_gate(self, stage: str, iteration: int | None = None) -> GateResult | None:
+        for gate in reversed(self.gates):
+            if gate.stage == stage and iteration in (None, gate.iteration):
+                return gate
+        return None

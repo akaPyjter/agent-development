@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "summary": "Fixed the bug QA found: marking a task returns to the chosen filter.",
+  "changes": [
+    "app.py: the toggle action receives the current filter and redirects back to it"
+  ]
+}

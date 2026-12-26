@@ -1,0 +1,53 @@
+{% from "_gate.md.j2" import gate_table %}
+{% from "_decisions.md.j2" import decision_list %}
+# Analysis: {{ run.feature }}
+
+**Verdict: {{ last.output.verdict }}**
+
+{{ last.output.summary }}
+
+## Request
+
+{{ run.description }}
+
+{% if last.output.objections %}
+## Objections
+
+{% for objection in last.output.objections %}
+- **{{ objection.severity }}**: {{ objection.text }}
+{% endfor %}
+
+{% endif %}
+{% if last.output.questions %}
+## Questions
+
+{% for question in last.output.questions %}
+- {{ question.text }}
+  - Answer: {{ question.answer or "(none yet)" }}
+{% endfor %}
+
+{% endif %}
+{% if last.output.simpler_alternative %}
+## Simpler alternative
+
+{{ last.output.simpler_alternative }}
+
+{% endif %}
+{% if last.output.split_proposal %}
+## Proposed split
+
+{% for part in last.output.split_proposal %}
+{{ loop.index }}. {{ part }}
+{% endfor %}
+
+{% endif %}
+{% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
+{% if decisions %}
+## Your decisions
+
+{{ decision_list(decisions) }}
+
+{% endif %}
+## Gate
+
+{{ gate_table(last.gate) }}

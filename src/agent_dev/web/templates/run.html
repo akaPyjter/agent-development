@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block head %}{% if refresh %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block title %}Run {{ run.id }}: {{ run.feature }} - agent-dev{% endblock %}
+{% block content %}
+<h1>{{ run.feature }} <span class="badge {{ run.status }}" data-testid="status">{{ run.status }}</span></h1>
+<p class="meta">
+  Run {{ run.id }} · <span class="path">{{ run.repo }}</span> · branch <code>{{ run.delivered_branch or run.branch }}</code>
+  · {{ "simulated: " ~ run.scenario if run.scenario else "real agents" }}
+  · round {{ run.round }} · agent calls {{ run.agent_calls }}/{{ run.call_limit }}
+  {% if run.history_dir %}
+  · history <code class="path" data-testid="history-dir">{{ history_root }}/{{ run.history_dir }}</code>
+  {% endif %}
+</p>
+
+<ol class="progress">
+  <li class="overview{{ ' selected' if not selected }}"><a href="/runs/{{ run.id }}" data-testid="step-overview">Overview</a></li>
+  {% for tab in tabs %}
+  <li class="{{ tab.state }}{{ ' selected' if tab.key == selected }}">
+    {% if tab.opens %}
+    <a href="/runs/{{ run.id }}?step={{ tab.key }}" data-testid="step-{{ tab.key }}">{{ tab.label }}</a>
+    {% else %}
+    <span>{{ tab.label }}</span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+
+{% if busy %}
+<p class="notice" data-testid="working">Working: {{ events[0].message if events else "starting" }}</p>
+{% elif sent and not stalled %}
+<p class="notice">Your decision was sent. The worker is picking it up.</p>
+{% elif resuming %}
+<p class="notice">Starting the worker again.</p>
+{% elif read_only and run.status not in ("done", "abandoned", "stopped") %}
+<p class="notice warning">Read from the repository's history. This run is not in progress on this computer, so nothing can be done with it here.</p>
+{% elif run.status == "paused" %}
+<div class="notice warning">
+  <p>{{ run.message }}. Nothing is lost: the step starts again from its beginning.</p>
+  <form method="post" action="/runs/{{ run.id }}/resume"><button class="primary" data-testid="resume">Resume</button></form>
+</div>
+{% elif run.status == "failed" %}
+<div class="notice error">
+  <pre>{{ run.message }}</pre>
+  <form method="post" action="/runs/{{ run.id }}/resume"><button class="primary" data-testid="resume">Try again</button></form>
+</div>
+{% elif stalled %}
+<div class="notice warning">
+  <p>No worker is running for this run, although there is work to do.</p>
+  <form method="post" action="/runs/{{ run.id }}/resume"><button class="primary" data-testid="resume">Resume</button></form>
+</div>
+{% elif run.message %}
+<p class="notice" data-testid="message">{{ run.message }}</p>
+{% endif %}
+
+{% if not busy and (run.history_note or (unsaved and not resuming)) %}
+<div class="notice warning" data-testid="history-note">
+  <p>{{ run.history_note or "The history of this run is not in your repository yet." }}</p>
+  {% if unsaved and not resuming %}
+  <form method="post" action="/runs/{{ run.id }}/resume"><button class="primary" data-testid="save-history">Save the history</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
+{# on another step only a pointer to the question, so the step itself stays in view #}
+{% if not read_only and run.question and not sent and selected and selected != run.step %}
+<p class="notice warning">Waiting for you: <a href="/runs/{{ run.id }}">{{ run.question.title }}</a></p>
+{% elif not read_only and run.question and not sent %}
+<section class="question" data-testid="question">
+  <h2>{{ run.question.title }}</h2>
+  {% if run.question.message %}<pre>{{ run.question.message }}</pre>{% endif %}
+  <form method="post" action="/runs/{{ run.id }}/decisions" class="stack">
+    <input type="hidden" name="question_id" value="{{ run.question.id }}">
+    {% if run.question.options | rejectattr("text", "equalto", "none") | list %}
+    <label>Comment
+      {# the browser asks for a comment; buttons that need none skip that check #}
+      <textarea name="text" rows="4" data-testid="comment"
+        {{ "required" if run.question.options | selectattr("text", "equalto", "required") | list }}></textarea>
+    </label>
+    {% endif %}
+    <div class="buttons">
+      {% for option in run.question.options %}
+      <button name="action" value="{{ option.action }}" class="{{ option.style }}" data-testid="action-{{ option.action }}"
+        {{ "formnovalidate" if option.text != "required" }}>
+        {{ option.label }}{{ " (needs a comment)" if option.text == "required" }}
+      </button>
+      {% endfor %}
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if start_gate %}
+<h2>Start checks</h2>
+<table data-testid="start-checks">
+  <thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for check in start_gate.checks %}
+    <tr><td>{{ check.name }}</td><td>{{ check.status }}</td><td class="detail">{{ check.detail }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if start_gate.notes %}
+<ul>{% for note in start_gate.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+
+{% if decisions %}
+<h2>Your decisions</h2>
+<ul class="events" data-testid="decisions">
+  {% for decision in decisions %}
+  <li><time>{{ decision.at | stamp }}</time> {{ decision.label }}{% if decision.text %}: {{ decision.text }}{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if selected and not (documents or start_gate or decisions) %}
+<p class="hint">Nothing here yet.</p>
+{% endif %}
+
+{% if mockups %}
+<details {{ "open" if selected or run.step == "approval" }}>
+  <summary>Mockups ({{ mockups | length }})</summary>
+  {% for name in mockups %}
+  <figure>
+    <figcaption><a href="/runs/{{ run.id }}/mockups/{{ name }}">{{ name }}</a></figcaption>
+    <iframe sandbox="" src="/runs/{{ run.id }}/mockups/{{ name }}" title="{{ name }}"></iframe>
+  </figure>
+  {% endfor %}
+</details>
+{% endif %}
+
+{% for document in documents %}
+<details {{ "open" if document.open }}>
+  <summary>{{ document.name }}</summary>
+  <article class="markdown">{{ document.html }}</article>
+</details>
+{% endfor %}
+
+{% if screenshots %}
+<details {{ "open" if selected }}>
+  <summary>Screenshots ({{ screenshots | length }})</summary>
+  {% for name in screenshots %}
+  <figure>
+    <figcaption>{{ name }}</figcaption>
+    <img src="/runs/{{ run.id }}/screenshots/{{ name }}" alt="{{ name }}">
+  </figure>
+  {% endfor %}
+</details>
+{% endif %}
+
+{% if calls %}
+<details>
+  <summary>Agent calls ({{ calls | length }})</summary>
+  <table>
+    <thead><tr><th>Role</th><th>Stage</th><th>Model</th><th>Effort</th><th>Tokens in/out</th><th>Seconds</th></tr></thead>
+    <tbody>
+    {% for call in calls %}
+      <tr><td>{{ call.role }}</td><td>{{ call.stage }}</td><td>{{ call.model }}</td><td>{{ call.effort }}</td><td>{{ call.tokens_in }}/{{ call.tokens_out }}</td><td>{{ call.seconds }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}
+
+{% if not selected %}
+<details>
+  <summary>History</summary>
+  <ul class="events">
+    {% for event in events %}<li><time>{{ event.at | stamp }}</time> {{ event.message }}</li>{% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,109 @@
+{
+  "title": "Filter the task list by status",
+  "user_story": "As a person with a long todo list, I want to see only open or only finished tasks, so that I can focus on what is left.",
+  "goal": "The list can be narrowed to all, active or done tasks.",
+  "in_scope": [
+    "Three filter links above the list: All, Active, Done",
+    "The chosen filter in the page address",
+    "A message when no task matches"
+  ],
+  "out_of_scope": [
+    "Searching by text",
+    "Sorting",
+    "Remembering the filter when the start page is opened again",
+    "Counting the tasks behind each filter"
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "given": "there are open and done tasks",
+      "when": "the user opens the start page",
+      "then": "every task is listed and All is marked as the chosen filter"
+    },
+    {
+      "id": "AC-2",
+      "given": "there are open and done tasks",
+      "when": "the user chooses Active",
+      "then": "only open tasks are listed and Active is marked as chosen"
+    },
+    {
+      "id": "AC-3",
+      "given": "there are open and done tasks",
+      "when": "the user chooses Done",
+      "then": "only done tasks are listed and Done is marked as chosen"
+    },
+    {
+      "id": "AC-4",
+      "given": "no task matches the chosen filter",
+      "when": "the page is shown",
+      "then": "the text 'No tasks match this filter.' is shown instead of the list"
+    },
+    {
+      "id": "AC-5",
+      "given": "the Active filter is chosen",
+      "when": "the user marks a task done",
+      "then": "the Active filter stays chosen and the task leaves the list"
+    },
+    {
+      "id": "AC-6",
+      "given": "any filter is chosen",
+      "when": "the page is shown",
+      "then": "the chosen filter is highlighted: bold and underlined"
+    }
+  ],
+  "edge_cases": [
+    {
+      "case": "The address has an unknown status, such as ?status=later",
+      "expected": "The page behaves as All"
+    },
+    {
+      "case": "There are no tasks at all",
+      "expected": "The empty message is shown"
+    }
+  ],
+  "ui_elements": [
+    {
+      "name": "All filter",
+      "testid": "filter-all",
+      "states": [
+        "chosen",
+        "not chosen"
+      ],
+      "mockup": "filter-bar.html"
+    },
+    {
+      "name": "Active filter",
+      "testid": "filter-active",
+      "states": [
+        "chosen",
+        "not chosen"
+      ],
+      "mockup": "filter-bar.html"
+    },
+    {
+      "name": "Done filter",
+      "testid": "filter-done",
+      "states": [
+        "chosen",
+        "not chosen"
+      ],
+      "mockup": "filter-bar.html"
+    },
+    {
+      "name": "Empty result message",
+      "testid": "empty",
+      "states": [
+        "shown when nothing matches"
+      ],
+      "mockup": "filter-bar.html"
+    }
+  ],
+  "mockups": [
+    "filter-bar.html"
+  ],
+  "assumptions": [
+    "The filter is a query parameter, so it survives a reload and can be bookmarked",
+    "Links, not a drop-down: with three options all of them can stay visible",
+    "Revised after your comment: {feedback}"
+  ]
+}

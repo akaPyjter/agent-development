@@ -1,0 +1,10 @@
+{
+  "status": "done",
+  "summary": "The list can be filtered by All, Active and Done. The filter is part of the address and stays when a task is marked.",
+  "changes": [
+    "todos.py: filtering by status",
+    "app.py: filter links, empty message, filter kept on toggle",
+    "tests/unit/test_filter.py: new unit tests",
+    "README.md updated, CLAUDE.md created"
+  ]
+}

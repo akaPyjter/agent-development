@@ -1,0 +1,88 @@
+{
+  "verdict": "ready",
+  "approach": "Filtering belongs to the task store: one method returns the tasks of a status, and an unknown value means all. The start page reads the status from the query string, renders three links and marks the chosen one with aria-current, which the stylesheet highlights. Each toggle form sends the current filter, so the redirect can return to it.",
+  "files": [
+    {
+      "path": "todos.py",
+      "change": "STATUSES, normalize_status() and TaskStore.by_status()"
+    },
+    {
+      "path": "app.py",
+      "change": "Filter links, empty message, status on the start page and on toggle"
+    },
+    {
+      "path": "tests/unit/test_filter.py",
+      "new": true,
+      "change": "Unit tests for the filtering"
+    },
+    {
+      "path": "README.md",
+      "change": "Describe the filters"
+    },
+    {
+      "path": "CLAUDE.md",
+      "new": true,
+      "change": "How to work on this app"
+    }
+  ],
+  "steps": [
+    {
+      "text": "Filter by status in the task store",
+      "criteria": [
+        "AC-2",
+        "AC-3"
+      ]
+    },
+    {
+      "text": "Render the filter links and highlight the chosen one",
+      "criteria": [
+        "AC-1",
+        "AC-6"
+      ]
+    },
+    {
+      "text": "Show a message when nothing matches",
+      "criteria": [
+        "AC-4"
+      ]
+    },
+    {
+      "text": "Keep the filter when a task is toggled",
+      "criteria": [
+        "AC-5"
+      ]
+    }
+  ],
+  "verification": [
+    {
+      "criterion": "AC-1",
+      "how": "Open / and check that a done and an open task are listed and All has aria-current"
+    },
+    {
+      "criterion": "AC-2",
+      "how": "Open /?status=active and check that no listed task is done"
+    },
+    {
+      "criterion": "AC-3",
+      "how": "Open /?status=done and check that every listed task is done"
+    },
+    {
+      "criterion": "AC-4",
+      "how": "Make the Active list empty and check the message"
+    },
+    {
+      "criterion": "AC-5",
+      "how": "Toggle from the Active filter and check where the result leads"
+    },
+    {
+      "criterion": "AC-6",
+      "how": "Screenshot of the filter bar"
+    }
+  ],
+  "risks": [
+    "The redirect after a toggle changes: adding a task must still return to the start page"
+  ],
+  "sources": [
+    "app.py and todos.py of the target repository"
+  ]
+}

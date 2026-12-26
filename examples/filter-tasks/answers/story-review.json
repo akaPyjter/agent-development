@@ -1,0 +1,12 @@
+{
+  "summary": "The story can be built and tested as written.",
+  "findings": [
+    {
+      "severity": "low",
+      "file": "{spec}/02-story.md",
+      "quote": "The page behaves as All",
+      "comment": "Say whether the unknown value stays in the address.",
+      "suggestion": "Keep the address and only treat it as All."
+    }
+  ]
+}

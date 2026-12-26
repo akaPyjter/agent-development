@@ -1,0 +1,14 @@
+# How agent-dev sets up, checks and runs this repository.
+[commands]
+setup = "uv sync"
+lint = "uv run ruff check ."
+test = "uv run pytest tests/unit"
+run = "uv run uvicorn app:app --port {port}"
+acceptance = "uv run pytest tests/acceptance --junitxml={junit}"
+
+[paths]
+acceptance_tests = ["tests/acceptance/**"]
+
+# Marks the example app, so simulated runs are possible on it.
+[demo]
+reference_feature = "filter-tasks"

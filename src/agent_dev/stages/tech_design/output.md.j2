@@ -1,0 +1,76 @@
+{% from "_gate.md.j2" import gate_table %}
+{% from "_review.md.j2" import review_list %}
+{% from "_decisions.md.j2" import decision_list %}
+{% set design = last.output %}
+# Technical design: {{ run.feature }}
+
+**Verdict: {{ design.verdict }}**
+
+{% if design.reason %}
+**Why the story needs a change:** {{ design.reason }}
+
+{% endif %}
+## Approach
+
+{{ design.approach }}
+
+{% if design.files %}
+## Files
+
+| File | New | Change |
+|---|---|---|
+{% for file in design.files %}
+| `{{ file.path }}` | {{ "yes" if file.new else "" }} | {{ file.change | cell }} |
+{% endfor %}
+
+{% endif %}
+{% if design.steps %}
+## Steps
+
+{% for step in design.steps %}
+{{ loop.index }}. {{ step.text }} ({{ step.criteria | join(", ") }})
+{% endfor %}
+
+{% endif %}
+{% if design.verification %}
+## How each criterion is checked
+
+| Criterion | Check |
+|---|---|
+{% for item in design.verification %}
+| {{ item.criterion }} | {{ item.how | cell }} |
+{% endfor %}
+
+{% endif %}
+{% if design.risks %}
+## Risks
+
+{% for risk in design.risks %}
+- {{ risk }}
+{% endfor %}
+
+{% endif %}
+{% if design.sources %}
+## Sources
+
+{% for source in design.sources %}
+- {{ source }}
+{% endfor %}
+
+{% endif %}
+{% if last.review %}
+## Reviewer findings
+
+{{ review_list(last.review) }}
+
+{% endif %}
+{% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
+{% if decisions %}
+## Your decisions
+
+{{ decision_list(decisions) }}
+
+{% endif %}
+## Gate
+
+{{ gate_table(last.gate) }}

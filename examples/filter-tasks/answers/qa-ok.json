@@ -1,0 +1,32 @@
+{
+  "verdict": "ok",
+  "summary": "All criteria pass against the running application. The highlight was checked on a screenshot.",
+  "results": [
+    {
+      "criterion": "AC-1",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-2",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-3",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-4",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-5",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-6",
+      "status": "pass",
+      "screenshot": "screenshots/AC-6.png",
+      "notes": "Bold and underlined"
+    }
+  ]
+}

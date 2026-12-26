@@ -1,0 +1,60 @@
+{% from "_decisions.md.j2" import decision_list %}
+# {{ run.feature }}
+
+- **Result:** {{ result }}
+- **Run:** {{ run.id }}, {{ "simulated (" ~ run.scenario ~ ")" if run.scenario else "real agents" }}
+- **Started:** {{ run.created_at | stamp }}
+- **Last change:** {{ run.updated_at | stamp }}
+{% if run.base_commit %}
+- **Based on:** `{{ run.base_branch or "detached HEAD" }}` at `{{ run.base_commit[:8] }}`
+{% endif %}
+{% if run.delivered_branch %}
+- **Branch:** `{{ run.delivered_branch }}`
+{% endif %}
+- **Developer-QA rounds:** {{ run.round }}
+- **Agent calls:** {{ run.usage | length }}
+{% if run.message %}
+- **Last message:** {{ run.message | first_line }}
+{% endif %}
+
+## Description
+
+{{ run.description }}
+
+## What happened
+
+{% for event in events %}
+- {{ event.at[:19] | replace("T", " ") }} - {{ event.message | first_line }}
+{% endfor %}
+
+{% if run.decisions %}
+## Your decisions
+
+{{ decision_list(run.decisions) }}
+
+{% endif %}
+{% if run.gates %}
+## Gates
+
+| Gate | Stage | Turn | Attempt | Result | Failed checks |
+|---|---|---|---|---|---|
+{% for gate in run.gates %}
+| {{ gate.gate }} | {{ gate.stage }} | {{ gate.iteration }} | {{ gate.attempt }} | {{ "passed" if gate.passed else "failed" }} | {{ gate.failures | map(attribute="name") | join(", ") | cell }} |
+{% endfor %}
+
+{% endif %}
+{% if run.usage %}
+## Agent calls
+
+| Time | Role | Model | Effort | Tokens in/out | Seconds |
+|---|---|---|---|---|---|
+{% for call in run.usage %}
+| {{ call.at | stamp }} | {{ call.role }} | {{ call.model }} | {{ call.effort }} | {{ call.tokens_in }}/{{ call.tokens_out }} | {{ call.seconds }} |
+{% endfor %}
+
+{% endif %}
+## Files
+
+{% for name in files %}
+- [{{ name }}]({{ name }})
+{% endfor %}

@@ -1,0 +1,43 @@
+{% from "_gate.md.j2" import gate_table %}
+{% from "_decisions.md.j2" import decision_list %}
+# QA: {{ run.feature }}
+
+{% for turn in turns %}
+## Turn {{ turn.number }}: {{ turn.output.verdict }}
+
+{{ turn.output.summary }}
+
+{% if turn.output.results %}
+| Criterion | Result | Passing tests | Screenshot | Notes |
+|---|---|---|---|---|
+{% for result in turn.output.results %}
+{% set tests = evidence[turn.number].tests.get(result.criterion, []) %}
+{% set shot = evidence[turn.number].screenshots.get(result.criterion, "") %}
+| {{ result.criterion }} | {{ result.status }} | {{ tests | join(", ") | cell }} | {{ "[" ~ shot ~ "](" ~ shot ~ ")" if shot else "" }} | {{ result.notes | cell }} |
+{% endfor %}
+
+{% endif %}
+{% for bug in turn.output.bugs %}
+### Bug: {{ bug.title }}{{ " (" ~ bug.criterion ~ ")" if bug.criterion else "" }}
+
+{% for step in bug.steps %}
+{{ loop.index }}. {{ step }}
+{% endfor %}
+
+- Expected: {{ bug.expected }}
+- Actual: {{ bug.actual }}
+
+{% endfor %}
+{% if turn.output.question %}
+**Question:** {{ turn.output.question }}
+
+{% endif %}
+{% if turn.decisions %}
+{{ decision_list(turn.decisions) }}
+
+{% endif %}
+{% if turn.gate %}
+{{ gate_table(turn.gate) }}
+
+{% endif %}
+{% endfor %}

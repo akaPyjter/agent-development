@@ -1,0 +1,11 @@
+{
+  "summary": "The change is small and matches the story.",
+  "findings": [
+    {
+      "severity": "low",
+      "file": "app.py",
+      "quote": "def home(status: str = \"all\") -> str:",
+      "comment": "An unknown status is accepted silently and treated as All, as the story asks. Worth knowing when a link looks wrong."
+    }
+  ]
+}

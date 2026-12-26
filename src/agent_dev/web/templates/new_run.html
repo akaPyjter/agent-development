@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}New run - agent-dev{% endblock %}
+{% block content %}
+<h1>New run</h1>
+{% if error %}<p class="notice error">{{ error }}</p>{% endif %}
+<form method="post" action="/runs" class="stack">
+  {# Enter in a field presses the first button of the form: keep that "Start", not "Browse" #}
+  <button class="enter-key" tabindex="-1" aria-hidden="true">Start the run</button>
+  <div class="field">
+    <label for="repo">Repository (path to a local git repository)</label>
+    <div class="with-button">
+      <input id="repo" name="repo" value="{{ values.repo }}" required data-testid="repo">
+      <button formaction="/runs/new/browse" formnovalidate data-testid="browse">Browse...</button>
+    </div>
+  </div>
+  {% if not values.repo %}
+  <p class="hint">No example app yet. Create one with <code>uv run agent-dev demo</code>.</p>
+  {% endif %}
+  <label>Feature name
+    <input name="feature" value="{{ values.feature }}" maxlength="80" required data-testid="feature">
+  </label>
+  <label>Description
+    <textarea name="description" rows="6" required data-testid="description">{{ values.description }}</textarea>
+  </label>
+  <label>Agents
+    <select name="scenario" data-testid="scenario">
+      {% for key, scenario in scenarios.items() %}
+      <option value="{{ key }}" {{ "selected" if values.scenario == key }}>Simulated: {{ scenario.title }}</option>
+      {% endfor %}
+      <option value="" {{ "selected" if not values.scenario }}>Real agents (none connected yet: start checks only)</option>
+    </select>
+  </label>
+  <ul class="hint">
+    {% for scenario in scenarios.values() %}
+    <li><strong>{{ scenario.title }}:</strong> {{ scenario.description }}</li>
+    {% endfor %}
+  </ul>
+  <button class="primary" data-testid="start">Start the run</button>
+</form>
+{% endblock %}

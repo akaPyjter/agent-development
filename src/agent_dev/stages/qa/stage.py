@@ -1,0 +1,126 @@
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from agent_dev.core.flow import Outcome
+from agent_dev.core.models import GateResult
+from agent_dev.stages.base import (
+    Stage,
+    StageContext,
+    Turn,
+    check_allowed_files,
+    feature_brief,
+    feature_diff,
+)
+from agent_dev.stages.checks import run_acceptance, run_checks
+from agent_dev.stages.qa.contract import Evidence, QaReport
+from agent_dev.stages.story.contract import Story
+from agent_dev.target.commands import CaseResult, app_server, free_port
+from agent_dev.target.workspace import drop_noise
+
+
+def mentions(test_name: str, criterion: str) -> bool:
+    """`test_ac_2_...`, `test_AC2` and "AC-2 shows ..." all belong to AC-2."""
+    number = criterion.split("-")[-1]
+    return re.search(rf"(?<![a-z0-9])ac[-_ ]?0*{number}(?!\d)", test_name.lower()) is not None
+
+
+def _collect(
+    ctx: StageContext, wanted: list[str], cases: list[CaseResult], output: QaReport
+) -> Evidence:
+    folder = (ctx.spec / "screenshots").resolve()
+    screenshots = {}
+    for result in output.results:
+        path = (ctx.spec / result.screenshot).resolve()
+        if result.screenshot and path.is_relative_to(folder) and path.is_file():
+            screenshots[result.criterion] = result.screenshot
+    passed = [case.name for case in cases if case.status == "passed"]
+    tests = {c: [name for name in passed if mentions(name, c)] for c in wanted}
+    return Evidence(tests=tests, screenshots=screenshots)
+
+
+class QaStage(Stage):
+    key = "qa"
+    role = "qa"
+    output_model = QaReport
+    gate_id = "B6"
+    document = "05-qa.md"
+
+    def task(self, ctx: StageContext) -> str:
+        # The Developer's report is left out on purpose: QA judges the result, not the story told.
+        spec = ctx.run.spec_dir
+        globs = ", ".join(f"`{glob}`" for glob in ctx.profile.acceptance_tests)
+        return "\n\n".join(
+            [
+                feature_brief(ctx.run),
+                f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`.",
+                f"Write acceptance tests under {globs}. Save screenshots under "
+                f"`{spec}/screenshots/`.",
+                feature_diff(ctx),
+            ]
+        )
+
+    @contextmanager
+    def environment(self, ctx: StageContext) -> Iterator[str]:
+        if not ctx.profile.run:
+            yield "The project has no run command, so no application is running."
+            return
+        log = ctx.log_path("app-for-qa")
+        with app_server(ctx.profile.run, ctx.clone, free_port(), log) as url:
+            yield f"The application runs at {url}."
+
+    def gate(self, ctx: StageContext, output: QaReport, gate: GateResult) -> None:
+        if output.verdict == "blocked":
+            gate.add("asks a question", bool(output.question.strip()))
+            return
+        changes = ctx.changes(self.document)
+        check_allowed_files(ctx, gate, "qa", changes)
+        wanted = [criterion.id for criterion in ctx.latest("story", Story).criteria]
+        results = {result.criterion: result for result in output.results}
+        missing = [c for c in wanted if c not in results]
+        gate.add("every criterion has a result", not missing, ", ".join(missing))
+        # QA's own files must be clean: the Developer is not allowed to fix them
+        run_checks(ctx, gate, ("lint", "build"))
+
+        check, cases = run_acceptance(ctx)
+        drop_noise(ctx.clone, keep=changes, since=ctx.run.checkpoint)
+        evidence = _collect(ctx, wanted, cases, output)
+        ctx.store.save_output(ctx.run.id, "evidence-qa", gate.iteration, evidence)
+
+        if output.verdict == "bugs":
+            gate.add("describes the bugs", bool(output.bugs))
+            gate.notes.append(
+                "Acceptance tests, recorded but not required for a bug report: "
+                + check.detail.split("\n")[0]
+            )
+            gate.notes += [f"Failing test: `{c.name}`" for c in cases if c.status != "passed"]
+            return
+        gate.checks.append(check)
+        skipped = [case.name for case in cases if case.status == "skipped"]
+        gate.add("no test skipped", not skipped, ", ".join(skipped))
+        failed = [r.criterion for r in output.results if r.status != "pass"]
+        gate.add("no criterion marked as failed", not failed, ", ".join(failed))
+        unproven = [
+            c for c in wanted if not evidence.tests.get(c) and c not in evidence.screenshots
+        ]
+        gate.add("every criterion has a test or a screenshot", not unproven, ", ".join(unproven))
+
+    def outcome(self, ctx: StageContext, output: QaReport, gate: GateResult) -> Outcome:
+        if output.verdict == "blocked":
+            return Outcome("blocked", output.question)
+        if output.verdict == "ok":
+            return Outcome("ok")
+        lines = [f"QA found bugs. {output.summary}"]
+        for number, bug in enumerate(output.bugs, 1):
+            lines.append(f"{number}. {bug.title} ({bug.criterion or 'no criterion'})")
+            lines += [f"   - {step}" for step in bug.steps]
+            lines.append(f"   Expected: {bug.expected} Actual: {bug.actual}")
+        return Outcome("bugs", "\n".join(lines))
+
+    def template_values(self, ctx: StageContext, turns: list[Turn]) -> dict[str, Any]:
+        evidence = {
+            turn.number: ctx.output("evidence-qa", turn.number, Evidence) or Evidence()
+            for turn in turns
+        }
+        return {"evidence": evidence}

@@ -1,0 +1,5 @@
+{% macro decision_list(decisions) %}
+{% for decision in decisions %}
+- {{ decision.at | stamp }} - {{ decision.label }}{{ ": " ~ decision.text if decision.text else "" }}
+{% endfor %}
+{% endmacro %}

@@ -1,0 +1,21 @@
+{% macro gate_table(gate) %}
+**Gate {{ gate.gate }}: {{ "passed" if gate.passed else "failed" }}**{{ " after " ~ gate.attempt ~ " attempts" if gate.attempt > 1 else "" }}
+
+| Check | Result | Detail |
+|---|---|---|
+{% for check in gate.checks %}
+| {{ check.name }} | {{ check.status }} | {{ check.detail | first_line | truncate(160) | cell }} |
+{% endfor %}
+{% for check in gate.failures if "\n" in check.detail %}
+
+```text
+{{ check.detail }}
+```
+{% endfor %}
+{% if gate.notes %}
+
+{% for note in gate.notes %}
+- {{ note }}
+{% endfor %}
+{% endif %}
+{% endmacro %}

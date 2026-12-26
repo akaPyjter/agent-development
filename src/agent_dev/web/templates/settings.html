@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Settings - agent-dev{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="meta">Saved to <code>{{ env_file }}</code>. A change applies from the next agent call.</p>
+{% if saved %}<p class="notice success" data-testid="saved">Saved.</p>{% endif %}
+{% for error in errors %}<p class="notice error">{{ error }}</p>{% endfor %}
+
+<datalist id="models">{% for model in models %}<option value="{{ model }}">{% endfor %}</datalist>
+
+{% macro choice(name, options) %}
+<select name="{{ name }}" data-testid="{{ name }}">
+  {% if values[name] not in options %}<option selected>{{ values[name] }}</option>{% endif %}
+  {% for option in options %}<option {{ "selected" if values[name] == option }}>{{ option }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+<form method="post" action="/settings" class="stack">
+  <table>
+    <thead><tr><th>Job</th><th>Model</th><th>Effort</th><th>Review mode</th></tr></thead>
+    <tbody>
+    {% for job in jobs + reviewers %}
+      <tr>
+        <td>{{ "QA" if job == "QA" else job | replace("_", " ") | capitalize }}</td>
+        <td><input name="{{ job }}_MODEL" value="{{ values[job ~ '_MODEL'] }}" list="models" data-testid="{{ job }}_MODEL"></td>
+        <td>{{ choice(job ~ "_EFFORT", efforts) }}</td>
+        <td>{% if job in reviewers %}{{ choice(job ~ "_MODE", modes) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <table>
+    <tbody>
+    {% for field in general %}
+      <tr>
+        <td><code>{{ field.key }}</code></td>
+        <td>
+          {% if field.kind == "auth" %}{{ choice(field.key, auth_modes) }}
+          {% else %}<input name="{{ field.key }}" value="{{ values[field.key] }}" data-testid="{{ field.key }}">{% endif %}
+        </td>
+        <td class="hint">{{ field.help }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <button class="primary" data-testid="save">Save</button>
+</form>
+{% endblock %}

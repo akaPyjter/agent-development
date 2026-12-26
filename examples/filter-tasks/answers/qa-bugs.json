@@ -1,0 +1,42 @@
+{
+  "verdict": "bugs",
+  "summary": "Filtering works, but marking a task loses the chosen filter.",
+  "results": [
+    {
+      "criterion": "AC-1",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-2",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-3",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-4",
+      "status": "pass"
+    },
+    {
+      "criterion": "AC-5",
+      "status": "fail"
+    },
+    {
+      "criterion": "AC-6",
+      "status": "pass"
+    }
+  ],
+  "bugs": [
+    {
+      "title": "Marking a task jumps back to All",
+      "criterion": "AC-5",
+      "steps": [
+        "Choose Active",
+        "Mark a task done"
+      ],
+      "expected": "The Active filter stays chosen.",
+      "actual": "The page shows all tasks."
+    }
+  ]
+}

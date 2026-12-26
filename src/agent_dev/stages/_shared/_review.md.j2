@@ -1,0 +1,15 @@
+{% macro review_list(review) %}
+{% if review.summary %}
+{{ review.summary }}
+
+{% endif %}
+{% for finding in review.findings %}
+- **{{ finding.severity }}** in `{{ finding.file }}` at "{{ finding.quote | cell }}": {{ finding.comment }}{{ " Suggestion: " ~ finding.suggestion if finding.suggestion else "" }}
+{% else %}
+- No findings.
+{% endfor %}
+{% if review.dropped %}
+
+_{{ review.dropped | length }} finding(s) removed: the file or quote they point at does not exist._
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup: filter bar</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; }
+  section { border: 1px solid #ccc; border-radius: 8px; padding: .8rem 1rem; width: 15rem; }
+  h2 { font-size: .8rem; text-transform: uppercase; color: #777; margin-top: 0; }
+  nav { display: flex; gap: 1rem; margin: .8rem 0; }
+  nav a { color: #2456c9; }
+  nav a.chosen { font-weight: bold; text-decoration: underline; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { margin: .35rem 0; }
+  li.done span { text-decoration: line-through; color: #777; }
+  button { width: 1.8rem; }
+  .empty { color: #777; }
+</style>
+</head>
+<body>
+<section>
+  <h2>All (default)</h2>
+  <nav><a class="chosen">☰ All</a><a>○ Active</a><a>✓ Done</a></nav>
+  <ul>
+    <li><button>○</button> <span>Buy milk</span></li>
+    <li><button>○</button> <span>Walk the dog</span></li>
+    <li class="done"><button>✓</button> <span>Read a book</span></li>
+  </ul>
+</section>
+<section>
+  <h2>Active</h2>
+  <nav><a>☰ All</a><a class="chosen">○ Active</a><a>✓ Done</a></nav>
+  <ul>
+    <li><button>○</button> <span>Buy milk</span></li>
+    <li><button>○</button> <span>Walk the dog</span></li>
+  </ul>
+</section>
+<section>
+  <h2>Done, nothing to show</h2>
+  <nav><a>☰ All</a><a>○ Active</a><a class="chosen">✓ Done</a></nav>
+  <p class="empty">No tasks match this filter.</p>
+</section>
+</body>
+</html>

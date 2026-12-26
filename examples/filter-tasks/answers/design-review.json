@@ -1,0 +1,11 @@
+{
+  "summary": "The design covers every criterion with small changes.",
+  "findings": [
+    {
+      "severity": "low",
+      "file": "{spec}/03-tech-design.md",
+      "quote": "adding a task must still return to the start page",
+      "comment": "Adding a task from a filtered view jumps back to All. The story does not ask otherwise, but the user may expect to stay."
+    }
+  ]
+}

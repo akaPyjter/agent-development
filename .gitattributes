@@ -1,0 +1,3 @@
+# The example patches must apply byte for byte, so the working tree uses LF on every system.
+* text=auto eol=lf
+*.png binary

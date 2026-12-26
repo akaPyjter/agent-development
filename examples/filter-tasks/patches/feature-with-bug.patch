@@ -1,0 +1,159 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..9b9a2b5
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,7 @@
++# Todo app
++
++- `todos.py`: the tasks and their rules. No web code.
++- `app.py`: server-rendered pages. No JavaScript.
++- Every control has a `data-testid`; tests select by it.
++- Unit tests in `tests/unit/`, acceptance tests in `tests/acceptance/`.
++- Before finishing: `uv run ruff check .` and `uv run pytest`.
+diff --git a/README.md b/README.md
+index 9215567..f9bd26c 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,9 @@
+ 
+ A tiny todo list: add tasks and mark them done. The tasks live in memory.
+ 
++Filter the list with All, Active or Done. The choice is part of the address
++(`/?status=active`), so it survives a reload and stays when you mark a task.
++
+ ```
+ uv sync
+ uv run uvicorn app:app --port 8000
+diff --git a/app.py b/app.py
+index c464411..3543a28 100644
+--- a/app.py
++++ b/app.py
+@@ -6,7 +6,7 @@ from typing import Annotated
+ from fastapi import FastAPI, Form, HTTPException
+ from fastapi.responses import HTMLResponse, RedirectResponse
+ 
+-from todos import Task, TaskStore
++from todos import Task, TaskStore, normalize_status
+ 
+ app = FastAPI(title="Todo")
+ store = TaskStore(["Buy milk", "Walk the dog", "Read a book"])
+@@ -17,21 +17,37 @@ body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 2rem auto;
+ ul { list-style: none; padding: 0; }
+ li { display: flex; gap: .5rem; align-items: center; margin: .4rem 0; }
+ li[data-done="true"] span { text-decoration: line-through; color: #777; }
++nav { display: flex; gap: 1rem; margin: 1rem 0; }
++nav a[aria-current] { font-weight: bold; text-decoration: underline; }
+ """
++FILTERS = (("all", "☰ All"), ("active", "○ Active"), ("done", "✓ Done"))
+ 
+ 
+-def task_item(task: Task) -> str:
++def filter_bar(current: str) -> str:
++    links = []
++    for status, label in FILTERS:
++        href = "/" if status == "all" else f"/?status={status}"
++        mark = ' aria-current="page"' if status == current else ""
++        links.append(f'<a href="{href}" data-testid="filter-{status}"{mark}>{label}</a>')
++    return f'<nav aria-label="Filter tasks" data-testid="filters">{"".join(links)}</nav>'
++
++
++def task_item(task: Task, status: str) -> str:
+     mark = "✓" if task.done else "○"
+     return (
+         f'<li data-testid="task-{task.id}" data-done="{str(task.done).lower()}">'
+         f'<form method="post" action="/tasks/{task.id}/toggle">'
++        f'<input type="hidden" name="status" value="{status}">'
+         f'<button aria-label="Toggle">{mark}</button></form>'
+         f"<span>{escape(task.title)}</span></li>"
+     )
+ 
+ 
+-def render(tasks: list[Task]) -> str:
+-    items = "\n".join(task_item(task) for task in tasks)
++def render(tasks: list[Task], status: str) -> str:
++    items = "\n".join(task_item(task, status) for task in tasks)
++    task_list = f'<ul data-testid="tasks">\n{items}\n</ul>'
++    if not tasks:
++        task_list = '<p data-testid="empty">No tasks match this filter.</p>'
+     return f"""<!doctype html>
+ <html lang="en">
+ <head><meta charset="utf-8"><title>Todo</title><style>{STYLE}</style></head>
+@@ -41,16 +57,16 @@ def render(tasks: list[Task]) -> str:
+   <input name="title" placeholder="New task" required data-testid="new-title">
+   <button data-testid="add">Add</button>
+ </form>
+-<ul data-testid="tasks">
+-{items}
+-</ul>
++{filter_bar(status)}
++{task_list}
+ </body>
+ </html>"""
+ 
+ 
+ @app.get("/", response_class=HTMLResponse)
+-def home() -> str:
+-    return render(store.all())
++def home(status: str = "all") -> str:
++    status = normalize_status(status)
++    return render(store.by_status(status), status)
+ 
+ 
+ @app.post("/tasks")
+diff --git a/tests/unit/test_filter.py b/tests/unit/test_filter.py
+new file mode 100644
+index 0000000..34233e5
+--- /dev/null
++++ b/tests/unit/test_filter.py
+@@ -0,0 +1,19 @@
++from todos import TaskStore, normalize_status
++
++
++def store_with_one_done_task() -> TaskStore:
++    store = TaskStore(["open", "finished"])
++    store.toggle(2)
++    return store
++
++
++def test_by_status_returns_the_matching_tasks():
++    store = store_with_one_done_task()
++    assert [t.title for t in store.by_status("all")] == ["open", "finished"]
++    assert [t.title for t in store.by_status("active")] == ["open"]
++    assert [t.title for t in store.by_status("done")] == ["finished"]
++
++
++def test_unknown_status_means_all():
++    assert normalize_status("later") == "all"
++    assert len(store_with_one_done_task().by_status("later")) == 2
+diff --git a/todos.py b/todos.py
+index 720b60a..0b57776 100644
+--- a/todos.py
++++ b/todos.py
+@@ -3,6 +3,13 @@
+ from collections.abc import Iterable
+ from dataclasses import dataclass
+ 
++STATUSES = ("all", "active", "done")
++
++
++def normalize_status(status: str) -> str:
++    """An unknown status means all tasks."""
++    return status if status in STATUSES else "all"
++
+ 
+ @dataclass
+ class Task:
+@@ -20,6 +27,12 @@ class TaskStore:
+     def all(self) -> list[Task]:
+         return list(self._tasks.values())
+ 
++    def by_status(self, status: str) -> list[Task]:
++        status = normalize_status(status)
++        if status == "all":
++            return self.all()
++        return [task for task in self.all() if task.done == (status == "done")]
++
+     def add(self, title: str) -> Task:
+         title = title.strip()
+         if not title:

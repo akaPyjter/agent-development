@@ -1,0 +1,6 @@
+# What the "New run" form suggests for the example app.
+name = "Filter tasks by status"
+description = """
+The task list gets long and finished tasks are in the way. I want to show all tasks,
+only the open ones or only the finished ones.
+"""

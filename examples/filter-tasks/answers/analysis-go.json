@@ -1,0 +1,10 @@
+{
+  "verdict": "go",
+  "summary": "A small, clear change with a real benefit: finished tasks stay available but out of the way. The app has no filtering today. Three links and one query parameter are enough.",
+  "objections": [
+    {
+      "severity": "minor",
+      "text": "The tasks live in memory, so the filter must not keep state of its own that could get out of step."
+    }
+  ]
+}

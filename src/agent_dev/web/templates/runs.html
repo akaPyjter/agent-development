@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Runs - agent-dev{% endblock %}
+{% block content %}
+<h1>Runs</h1>
+{% if runs %}
+<table>
+  <thead><tr><th>Feature</th><th>Status</th><th>Step</th><th>Repository</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+    <tr>
+      <td><a href="/runs/{{ run.id }}">{{ run.feature }}</a></td>
+      <td><span class="badge {{ run.status }}">{{ run.status }}</span></td>
+      <td>{{ run.step | replace("_", " ") }}</td>
+      <td class="path">{{ run.repo }}</td>
+      <td>{{ run.updated_at | stamp }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No runs yet. <a href="/runs/new">Start one</a>.</p>
+{% endif %}
+{% endblock %}
