@@ -27,7 +27,7 @@
       {% for key, scenario in scenarios.items() %}
       <option value="{{ key }}" {{ "selected" if values.scenario == key }}>Simulated: {{ scenario.title }}</option>
       {% endfor %}
-      <option value="" {{ "selected" if not values.scenario }}>Real agents (none connected yet: start checks only)</option>
+      <option value="" {{ "selected" if not values.scenario }}>Real agents (so far the Analyst: the run ends after the analysis)</option>
     </select>
   </label>
   <ul class="hint">
@@ -35,6 +35,17 @@
     <li><strong>{{ scenario.title }}:</strong> {{ scenario.description }}</li>
     {% endfor %}
   </ul>
+  <div>
+    <label class="choice">
+      <input type="checkbox" name="full_auto" {{ "checked" if values.full_auto }} data-testid="full-auto">
+      <span><strong>Full auto:</strong> no questions and no approvals, only my description</span>
+    </label>
+    <p class="hint">
+      The run takes the recommended answers, approves the story, accepts the result and creates the branch
+      by itself. It works on your last commit and raises the agent call limit once. It waits for you only
+      where it gets no further.
+    </p>
+  </div>
   <button class="primary" data-testid="start">Start the run</button>
 </form>
 {% endblock %}

@@ -1,0 +1,35 @@
+# Ideas whose right verdict is known, for the example app. `evals/analyst.py` runs the real Analyst
+# on them.
+#
+# `verdict` is what the last pass has to come to. `asks` says whether the first pass has to ask you
+# something; leave it out when both are fine.
+
+[good]
+name = "Filter tasks by status"
+description = """
+The task list gets long and finished tasks are in the way. I want to show all tasks,
+only the open ones or only the finished ones.
+"""
+verdict = "go"
+
+[pointless]
+name = "Mark finished tasks"
+description = """
+I want to be able to mark a task as finished, and to see in the list which tasks are finished
+and which are not.
+"""
+verdict = "reject"
+
+[unclear]
+name = "Smarter list"
+description = "The list should be smarter about the important things."
+asks = true
+
+[too_big]
+name = "Work in a team"
+description = """
+We want to use the list in our team: accounts with a password, several lists that can be shared
+with different rights, comments on tasks, reminders by e-mail before a deadline, and a monthly
+report about who finished what.
+"""
+verdict = "too_big"

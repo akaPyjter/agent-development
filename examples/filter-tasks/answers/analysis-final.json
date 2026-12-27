@@ -1,0 +1,44 @@
+{
+  "base": "analysis-draft.json",
+  "replace": {
+    "When no task fits the choice, a message says so.": "When no task fits the choice, the text \"No tasks match this filter.\" stands in place of the list.",
+    "a message says that there are none": "\"No tasks match this filter.\" is shown, and there is no list"
+  },
+  "add": {
+    "resolutions": [
+      {
+        "correction": "2.1",
+        "decision": "applied",
+        "reason": "R-4 and its example now give the text of the message."
+      }
+    ],
+    "knowledge": [
+      {
+        "action": "add",
+        "section": "purpose",
+        "text": "A todo list for one person. There are no accounts: everybody who opens the page sees and changes the same tasks.",
+        "source": "code",
+        "file": "README.md",
+        "quote": "A tiny todo list: add tasks and mark them done.",
+        "why": "\"My tasks\" and \"everyone's tasks\" are the same here, so nothing can be private or shared."
+      },
+      {
+        "action": "add",
+        "section": "terms",
+        "text": "A task is open until it is marked as done. \"Finished\" and \"done\" mean the same.",
+        "source": "user",
+        "quote": "only the open ones or only the finished ones",
+        "why": "The user, the page and the code use different words for the same two states."
+      },
+      {
+        "action": "add",
+        "section": "limits",
+        "text": "Tasks live in memory only: a restart brings back the three example tasks and loses the rest.",
+        "source": "code",
+        "file": "app.py",
+        "quote": "store = TaskStore([\"Buy milk\", \"Walk the dog\", \"Read a book\"])",
+        "why": "A feature that needs tasks to last, such as a reminder, has to store them first."
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "The facts hold and the answers of the user are worked in, but the example of R-3 contradicts R-1.",
+  "corrections": [
+    {
+      "severity": "major",
+      "file": "{spec}/01-analysis.md",
+      "quote": "Buy milk stays in the list, crossed out",
+      "problem": "R-1 lists only open tasks under this choice, and Buy milk is done at that moment.",
+      "consequence": "The developer would keep finished tasks on the page until the next reload, which is what the user wants to get rid of.",
+      "proposal": "the open tasks are still chosen, and Buy milk is gone from the list"
+    }
+  ],
+  "another_check": false
+}

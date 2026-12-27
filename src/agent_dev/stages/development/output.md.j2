@@ -1,5 +1,7 @@
 {% from "_gate.md.j2" import gate_table %}
 {% from "_decisions.md.j2" import decision_list %}
+{% from "_challenges.md.j2" import challenge_list %}
+{% from "_knowledge.md.j2" import knowledge_report %}
 # Development: {{ run.feature }}
 
 {% for turn in turns %}
@@ -27,6 +29,18 @@
 {% endif %}
 {% if turn.output.question %}
 **Question:** {{ turn.output.question }}
+
+{% endif %}
+{% if turn.challenges %}
+### Challenges from the Analyst
+
+{{ challenge_list(turn.challenges) }}
+
+{% endif %}
+{% if turn.knowledge %}
+### Knowledge base
+
+{{ knowledge_report(turn.knowledge) }}
 
 {% endif %}
 {% if turn.decisions %}

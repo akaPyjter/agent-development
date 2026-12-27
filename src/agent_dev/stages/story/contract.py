@@ -6,6 +6,12 @@ class Criterion(BaseModel):
     given: str
     when: str
     then: str
+    rules: list[str] = []  # rules of the analysis it checks: R-1, R-2, ...
+
+
+class LeftOutRule(BaseModel):
+    rule: str
+    reason: str
 
 
 class EdgeCase(BaseModel):
@@ -31,3 +37,4 @@ class Story(BaseModel):
     ui_elements: list[UiElement] = []
     mockups: list[str] = []
     assumptions: list[str] = []
+    left_out: list[LeftOutRule] = []  # rules of the analysis that no criterion checks

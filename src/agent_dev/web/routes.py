@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
@@ -18,6 +18,7 @@ from markupsafe import Markup
 from agent_dev import config
 from agent_dev.agents.simulated import load_scenarios
 from agent_dev.core.engine import new_run, open_store
+from agent_dev.core.flow import automatic_reply
 from agent_dev.core.models import (
     FINAL_STATUSES,
     Decision,
@@ -88,6 +89,14 @@ def _view(store: Store, run_id: int) -> RunView:
     raise HTTPException(404, f"There is no run {run_id}")
 
 
+async def _form(request: Request) -> dict[str, str]:
+    """For forms whose fields depend on what is asked."""
+    return {key: str(value) for key, value in (await request.form()).items()}
+
+
+FormData = Annotated[dict[str, str], Depends(_form)]
+
+
 def _start_worker(request: Request, store: Store, run_id: int) -> None:
     request.app.state.spawned[run_id] = (time.monotonic(), len(store.events(run_id)))
     spawn_worker(store, run_id)
@@ -111,7 +120,7 @@ def runs(request: Request):
     return templates.TemplateResponse(request, "runs.html", {"runs": newest_first})
 
 
-def _new_run_form(request: Request, values: dict[str, str], error: str = ""):
+def _new_run_form(request: Request, values: dict[str, str | bool], error: str = ""):
     scenarios = load_scenarios(REFERENCE)["scenarios"]
     context = {"values": values, "scenarios": scenarios, "error": error}
     return templates.TemplateResponse(
@@ -129,6 +138,7 @@ def new_run_page(request: Request):
         "feature": feature["name"],
         "description": feature["description"].strip(),
         "scenario": "happy",
+        "full_auto": False,
     }
     return _new_run_form(request, values)
 
@@ -140,6 +150,7 @@ def browse(
     feature: Annotated[str, Form()] = "",
     description: Annotated[str, Form()] = "",
     scenario: Annotated[str, Form()] = "",
+    full_auto: Annotated[bool, Form()] = False,
 ):
     """Open the folder dialog and give the form back, with everything else you had typed."""
     values = {
@@ -147,6 +158,7 @@ def browse(
         "feature": feature,
         "description": description,
         "scenario": scenario,
+        "full_auto": full_auto,
     }
     try:
         chosen = choose_folder(values["repo"])
@@ -165,12 +177,14 @@ def create_run(
     feature: Annotated[str, Form()] = "",
     description: Annotated[str, Form()] = "",
     scenario: Annotated[str, Form()] = "",
+    full_auto: Annotated[bool, Form()] = False,
 ):
     values = {
         "repo": repo.strip().strip('"'),
         "feature": feature.strip(),
         "description": description.strip(),
         "scenario": scenario,
+        "full_auto": full_auto,
     }
     try:
         if not values["repo"]:
@@ -189,7 +203,7 @@ def create_run(
             )
     except Exception as error:  # shown on the form
         return _new_run_form(request, values, str(error))
-    run = new_run(str(root), values["feature"], values["description"], scenario or None)
+    run = new_run(str(root), values["feature"], values["description"], scenario or None, full_auto)
     _start_worker(request, open_store(), run.id)
     return _back(run.id)
 
@@ -248,7 +262,8 @@ def run_page(request: Request, run_id: int, step: str = ""):
     store.remove_saved()
     view = _view(store, run_id)
     run, events = view.run, view.events
-    sent = view.live and run.status == Status.WAITING and store.next_decision(run) is not None
+    decided = store.next_decision(run) or automatic_reply(run) if view.live else None
+    sent = run.status == Status.WAITING and decided is not None
     # A worker that has just asked you something may hold the lock a moment longer.
     # The page must not reload then, or it would wipe the comment you are typing.
     asking = run.question is not None and not sent
@@ -309,28 +324,31 @@ def run_page(request: Request, run_id: int, step: str = ""):
 
 
 @router.post("/runs/{run_id}/decisions")
-def decide(
-    request: Request,
-    run_id: int,
-    question_id: Annotated[str, Form()],
-    action: Annotated[str, Form()],
-    text: Annotated[str, Form()] = "",
-):
+def decide(request: Request, run_id: int, form: FormData):
     store = open_store()
     view = _view(store, run_id)
     question = view.run.question
-    if not view.live or question is None or question.id != question_id:
+    if not view.live or question is None or question.id != form.get("question_id"):
         return _back(run_id)  # the page was old; show the run as it is now
-    option = next((o for o in question.options if o.action == action), None)
+    option = next((o for o in question.options if o.action == form.get("action")), None)
     if option is None:
         raise HTTPException(400, "Unknown action")
-    text = text.replace("\r\n", "\n").strip()
+    text = _clean(form.get("text", "")) if option.text != "none" else ""
     if option.text == "required" and not text:
         raise HTTPException(400, f'"{option.label}" needs a comment. Go back and write one.')
-    note = text if option.text != "none" else ""
-    store.add_decision(run_id, Decision(question_id=question_id, action=action, text=note))
+    # your own words win over a picked option; the engine fills in what is still empty
+    answers = {
+        field.id: _clean(form.get(f"own-{field.id}", "")) or form.get(f"answer-{field.id}", "")
+        for field in question.fields
+    }
+    decision = Decision(question_id=question.id, action=option.action, text=text, answers=answers)
+    store.add_decision(run_id, decision)
     _start_worker(request, store, run_id)
     return _back(run_id)
+
+
+def _clean(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
 
 
 @router.post("/runs/{run_id}/resume")
@@ -371,18 +389,16 @@ def screenshot(run_id: int, name: str):
 
 
 def _settings_page(request: Request, values: dict[str, str], errors: list[str], saved: bool):
+    per_job = {f"{job.key}_{part}" for job in config.JOBS for part in config.JOB_PARTS}
     context = {
         "values": values,
         "errors": errors,
         "saved": saved,
         "env_file": config.env_file(),
         "jobs": config.JOBS,
-        "reviewers": config.REVIEWERS,
-        "general": [f for f in config.FIELDS if not f.key.endswith(("_MODEL", "_EFFORT", "_MODE"))],
+        "general": [field for field in config.FIELDS if field.key not in per_job],
         "models": config.SUGGESTED_MODELS,
         "efforts": config.EFFORTS,
-        "modes": config.REVIEW_MODES,
-        "auth_modes": config.AUTH_MODES,
     }
     return templates.TemplateResponse(
         request, "settings.html", context, status_code=400 if errors else 200
@@ -392,14 +408,15 @@ def _settings_page(request: Request, values: dict[str, str], errors: list[str], 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: bool = False):
     values = config.read_values()
-    errors = [e for key, value in values.items() if (e := config.validate(key, value))]
-    return _settings_page(request, values, errors, saved)
+    return _settings_page(request, values, config.problems(values), saved)
 
 
 @router.post("/settings")
-async def save_settings(request: Request):
-    form = await request.form()
-    updates = {key: str(value) for key, value in form.items() if key in config.FIELDS_BY_KEY}
+def save_settings(request: Request, form: FormData):
+    updates = {key: value for key, value in form.items() if key in config.FIELDS_BY_KEY}
+    for key, value in updates.items():
+        if config.FIELDS_BY_KEY[key].kind == "models":  # the page shows one per line
+            updates[key] = ",".join(value.replace(",", " ").split())
     if errors := config.save_settings(updates):
         return _settings_page(request, {**config.read_values(), **updates}, errors, False)
     return RedirectResponse("/settings?saved=1", status_code=303)

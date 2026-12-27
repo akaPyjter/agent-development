@@ -2,7 +2,7 @@
 # {{ run.feature }}
 
 - **Result:** {{ result }}
-- **Run:** {{ run.id }}, {{ "simulated (" ~ run.scenario ~ ")" if run.scenario else "real agents" }}
+- **Run:** {{ run.id }}, {{ "simulated (" ~ run.scenario ~ ")" if run.scenario else "real agents" }}{{ ", on full auto" if run.full_auto else "" }}
 - **Started:** {{ run.created_at | stamp }}
 - **Last change:** {{ run.updated_at | stamp }}
 {% if run.base_commit %}
@@ -28,7 +28,7 @@
 {% endfor %}
 
 {% if run.decisions %}
-## Your decisions
+## Decisions
 
 {{ decision_list(run.decisions) }}
 
@@ -46,10 +46,10 @@
 {% if run.usage %}
 ## Agent calls
 
-| Time | Role | Model | Effort | Tokens in/out | Seconds |
-|---|---|---|---|---|---|
+| Time | Role | Task | Model | Effort | Tokens in/out | API price | Seconds |
+|---|---|---|---|---|---|---|---|
 {% for call in run.usage %}
-| {{ call.at | stamp }} | {{ call.role }} | {{ call.model }} | {{ call.effort }} | {{ call.tokens_in }}/{{ call.tokens_out }} | {{ call.seconds }} |
+| {{ call.at | stamp }} | {{ call.role }} | {{ (call.task or call.stage) | cell }} | {{ call.model }}{{ " (answered by " ~ call.answered_by ~ ")" if call.answered_by else "" }} | {{ call.effort }} | {{ call.tokens_in }}/{{ call.tokens_out }} | {{ "$%.2f" | format(call.cost_usd) if call.cost_usd else "-" }} | {{ call.seconds }} |
 {% endfor %}
 
 {% endif %}

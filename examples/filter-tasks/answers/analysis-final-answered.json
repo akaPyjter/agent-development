@@ -1,0 +1,25 @@
+{
+  "base": "analysis-final.json",
+  "replace": {
+    "2.1": "3.1"
+  },
+  "add": {
+    "resolutions": [
+      {
+        "correction": "2.1",
+        "decision": "applied",
+        "reason": "The task leaves the list, as R-1 demands. Both checks agree."
+      }
+    ],
+    "knowledge": [
+      {
+        "action": "add",
+        "section": "decisions",
+        "text": "The page always opens with all tasks, so that finished ones do not seem to be lost.",
+        "source": "user",
+        "quote": "Yes, start with all tasks",
+        "why": "Hiding finished tasks from the start was considered and turned down."
+      }
+    ]
+  }
+}

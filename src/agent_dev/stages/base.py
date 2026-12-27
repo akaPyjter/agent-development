@@ -7,7 +7,7 @@ import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -15,11 +15,15 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import BaseModel
 
 from agent_dev.agents.roles import ROLES
+from agent_dev.config import Settings, load_settings
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import DecisionRecord, GateResult, Review, Run
+from agent_dev.core.models import Challenges, DecisionRecord, GateResult, Review, Run
 from agent_dev.core.store import Store
+from agent_dev.target import knowledge
+from agent_dev.target.evidence import is_quoted
+from agent_dev.target.knowledge import KnowledgeChange, KnowledgeReport
 from agent_dev.target.profile import Profile
-from agent_dev.target.workspace import changed_files, diff
+from agent_dev.target.workspace import changed_files, diff, drop_noise
 
 SHARED_TEMPLATES = Path(__file__).parent / "_shared"
 MAX_DIFF_CHARS = 60_000
@@ -58,6 +62,7 @@ class StageContext:
     run: Run
     store: Store
     profile: Profile
+    settings: Settings = field(default_factory=load_settings)
 
     @property
     def clone(self) -> Path:
@@ -85,23 +90,45 @@ class StageContext:
         changes.pop(f"{self.run.spec_dir}/{stage_document}", None)
         return changes
 
+    def clean_up_after_checks(self, changes: dict[str, str], stage_document: str) -> None:
+        """Undo what commands of the repository left behind.
+
+        The stage document stays: it is there already when the author answers a challenge, and
+        may be the proof.
+        """
+        keep = {*changes, f"{self.run.spec_dir}/{stage_document}"}
+        drop_noise(self.clone, keep, since=self.run.checkpoint)
+
+
+@dataclass(frozen=True)
+class Assignment:
+    """What the author is asked in this turn."""
+
+    prompt: str
+    output_model: type[BaseModel]
+    label: str = ""  # tells turns of different kinds apart, for example "pass 2, check"
+    model: str = ""  # instead of the role's own setting
+    effort: str = ""
+
 
 @dataclass(frozen=True)
 class Turn:
-    """One completed pass of a stage, as its document shows it."""
+    """One completed turn of a stage, as its document shows it."""
 
     number: int
     output: Any
     gate: GateResult | None
     review: Review | None
     decisions: list[DecisionRecord]
+    challenges: Challenges | None
+    knowledge: KnowledgeReport | None
 
 
 class Stage:
     key: str
     role: str | None = None  # None: the stage has no author, only checks and a reviewer
     reviewer: str | None = None
-    output_model: type[BaseModel] | None = None
+    output_model: type[BaseModel] | None = None  # how the result is kept
     gate_id: str
     document: str  # file name in the run's spec folder
 
@@ -112,9 +139,16 @@ class Stage:
     def prompt(self, name: str = "prompt.md") -> str:
         return (self.folder / name).read_text(encoding="utf-8")
 
+    def assignment(self, ctx: StageContext) -> Assignment:
+        return Assignment(self.prompt(), self.output_model)
+
     def task(self, ctx: StageContext) -> str:
         """What this turn is about. The engine adds feedback and gate failures to it."""
         raise NotImplementedError
+
+    def collect(self, ctx: StageContext, answer: BaseModel, model: str) -> BaseModel:
+        """Turn what the author returned into what is kept (`output_model`)."""
+        return answer
 
     @contextmanager
     def environment(self, ctx: StageContext) -> Iterator[str]:
@@ -129,6 +163,24 @@ class Stage:
 
     def wants_review(self, output: Any) -> bool:
         return True
+
+    # A stage whose folder has a `challenge.md` is challenged by the Analyst, once per run.
+
+    def wants_challenge(self, output: Any) -> bool:
+        return (self.folder / "challenge.md").is_file()
+
+    def challenge_task(self, ctx: StageContext) -> str:
+        document = f"The result to challenge is `{ctx.run.spec_dir}/{self.document}`."
+        return "\n\n".join([feature_brief(ctx), document])
+
+    # KNOWLEDGE_BASE.md: either the result brings changes along, or the Analyst is asked for them.
+
+    def knowledge_changes(self, output: Any) -> list[KnowledgeChange]:
+        return []
+
+    def knowledge_task(self, ctx: StageContext, output: Any) -> str:
+        """What the Analyst needs for that. Empty: this result does not call for an update."""
+        return ""
 
     def outcome(self, ctx: StageContext, output: Any, gate: GateResult) -> Outcome:
         raise NotImplementedError
@@ -150,6 +202,8 @@ class Stage:
                     ctx.run.latest_gate(self.key, number),
                     ctx.output(f"review-{self.key}", number, Review),
                     decisions,
+                    ctx.output(f"challenge-{self.key}", number, Challenges),
+                    ctx.output(f"knowledge-{self.key}", number, KnowledgeReport),
                 )
             )
         return turns
@@ -166,16 +220,22 @@ class Stage:
         path.write_text(self.render(ctx, upto), encoding="utf-8", newline="\n")
 
 
-def feature_brief(run: Run) -> str:
-    return (
-        f"# Feature: {run.feature}\n\nThe user's description:\n\n{run.description}\n\n"
-        "Your working directory is a clone of the target repository."
-    )
+def feature_brief(ctx: StageContext) -> str:
+    run = ctx.run
+    parts = [
+        f"# Feature: {run.feature}",
+        f"The user's description:\n\n{run.description}",
+        "Your working directory is a clone of the target repository.",
+        knowledge.pointer(ctx.clone),
+    ]
+    return "\n\n".join(filter(None, parts))
 
 
 def feature_diff(ctx: StageContext) -> str:
     """Everything the feature changed so far, without its own documents."""
-    text = diff(ctx.clone, ctx.run.base_commit, exclude=ctx.run.spec_dir)
+    known = knowledge.find(ctx.clone)
+    exclude = [ctx.run.spec_dir, known.name if known else knowledge.FILE_NAME]
+    text = diff(ctx.clone, ctx.run.base_commit, exclude)
     if len(text) > MAX_DIFF_CHARS:
         text = text[:MAX_DIFF_CHARS] + "\n... (cut: read the changed files for the rest)"
     return f"# Diff of the feature\n\n```diff\n{text}\n```"
@@ -201,17 +261,6 @@ def check_allowed_files(
 
 def check_findings(root: Path, review: Review) -> Review:
     """Drop findings that point at a file or a quote that does not exist."""
-
-    def normalize(text: str) -> str:
-        return " ".join(text.split())
-
-    kept, dropped = [], []
-    for finding in review.findings:
-        path = (root / finding.file).resolve()
-        inside = path.is_relative_to(root.resolve()) and path.is_file()
-        quote = normalize(finding.quote)
-        if inside and quote and quote in normalize(path.read_text("utf-8", errors="replace")):
-            kept.append(finding)
-        else:
-            dropped.append(f"{finding.file}: {finding.quote[:80]}")
+    kept = [f for f in review.findings if is_quoted(root, f.file, f.quote)]
+    dropped = [f"{f.file}: {f.quote[:80]}" for f in review.findings if f not in kept]
     return review.model_copy(update={"findings": kept, "dropped": dropped})

@@ -1,0 +1,11 @@
+{
+  "answers": [
+    {
+      "id": "CH-1",
+      "decision": "rejected",
+      "text": "All is marked. An unknown value becomes \"all\" before the page is built, and a unit test checks that.",
+      "file": "todos.py",
+      "quote": "return status if status in STATUSES else \"all\""
+    }
+  ]
+}

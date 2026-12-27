@@ -1,0 +1,4 @@
+{
+  "summary": "The objection holds: the store is created anew at every start, and nothing writes it to disk. The verdict is right unless the user knows something that the repository does not show.",
+  "another_check": false
+}

@@ -2,14 +2,19 @@
 
 ## Flow
 
-A gate (◆) carries the number of the stage it follows.
+A gate (◆) carries the number of the stage it follows. After the Product Owner, Architect,
+Developer and QA the [Analyst challenges the result](#the-analyst-challenges-the-others).
 
 ```
 YOU: repository + name + description
       ◆ B0  is the repository fit to work on?
       ▼
-1. Analyst ─────── objections or "too big" ──► YOU: answer · continue anyway · abandon
-      ◆ B1
+1. Analyst: draft ── questions, only here ──► YOU: answer
+      │  ▲
+      │  └── checks on other models, one to three
+      ▼
+   last pass ────── "do not build" or "too big" ──► YOU: explain · build it anyway · abandon
+      ◆ B1  after every pass
       ▼
 2. Product Owner ◄──────── your comments ─────┐
       │ story + HTML mockups                  │
@@ -39,6 +44,62 @@ branch feature/<name> in your repository
   your working tree. Apart from that the program writes only
   [the history of the run](#the-history-of-a-run) into your repository.
 - You can read the technical design in the panel, but the run does not wait for you there.
+- On [full auto](#full-auto) the run answers and accepts in your place.
+
+## The Analyst
+
+The Analyst decides whether an idea should be built and describes the story. It works in a loop
+and checks itself, without ever judging its own text on the same model:
+
+| Pass | Model | What it does |
+|---|---|---|
+| 1, draft | `ANALYST_MODEL`, the strongest | reads the knowledge base and the code, challenges the idea, describes the story, asks you |
+| 2 to 4, check | the next one of `ANALYST_CHECK_MODELS`, never the strongest and none twice | returns corrections, each with a quote and its consequence. Changes no text |
+| last, final | `ANALYST_MODEL` | decides every correction against the code, works your answers in and writes the final story |
+
+- **It decides itself how long the loop is,** within `ANALYST_MIN_PASSES` and
+  `ANALYST_MAX_PASSES` (3 to 5). Another check follows when a major correction needs the opinion of
+  a second model, or when a check says what is still open. Otherwise the last pass comes
+  (`stages/analysis/loop.py`).
+- **Only the first pass can ask you something,** all questions at once and each with a
+  recommended answer. The other passes have no field for questions: what is still open becomes an
+  assumption with its reason.
+- **The story** has rules `R-1`, `R-2`, ... with examples, edge cases, scope, assumptions, and what
+  the application does today, proven by quotes. The Product Owner turns every rule into a
+  criterion or says why not, so nothing gets lost on the way to the tests.
+- When the Analyst advises against an idea and you want it all the same, it describes the story
+  next.
+
+### The Analyst challenges the others
+
+When a result of the Product Owner, Architect, Developer or QA has passed its gate for the first
+time, the Analyst questions it: up to four doubts, each with a quote and with what goes wrong if
+the author is mistaken. No doubt is a good result too.
+
+The author has to answer each one: `accepted` with a change, or `rejected` with a quote that proves
+the point. Code checks both. Where they still disagree, you see it when you approve the story, and
+in the open points of `06-delivery.md`.
+
+This happens once per stage and run, before the reviewer, and by default on another model than the
+authors use (`ANALYST_CHALLENGE_MODEL`): it sees other mistakes. `ANALYST_CHALLENGE_MODE=off`
+switches it off.
+
+### KNOWLEDGE_BASE.md
+
+In the root of the target repository. It holds what the code does not say by itself: what the
+application is for, what its words mean, rules that are spread over several places, decisions with
+their reasons, limits and pitfalls. Every agent is told to read it first.
+
+- The last pass of the Analyst creates the file, or updates it with what it learned and what you
+  decided. The file describes the application as it is: after every turn of the Developer the
+  Analyst brings it up to date with the changed code.
+- An entry is one fact with a number and a source: `file` and quote, or your own words. Code checks
+  the source and writes the entry. Without a real source it is left out, and the stage document
+  says so.
+- When the quoted code is gone, the Analyst is told that the entry may be outdated.
+- A change touches its own entry only. What you write yourself stays as it is; "Notes" is the
+  place for it.
+- The file reaches your repository with the feature branch, like every other change.
 
 ## Gates
 
@@ -47,8 +108,8 @@ A gate is code. A failed check blocks; a reviewer only advises unless you set it
 | Gate | Stage folder | Document | What code checks |
 |---|---|---|---|
 | B0 start | (`core/preflight.py`) | none | the repository has a commit; uncommitted changes are left out only if you agree; `setup` works; lint, build, tests and existing acceptance tests are green before any change |
-| B1 analysis | `analysis` | `01-analysis.md` | `go` carries no major objection and no open question; other verdicts give a reason (`too_big`: at least two parts); no files changed |
-| B2 story | `story` | `02-story.md` | criteria numbered `AC-1`, `AC-2`, ...; each is Given/When/Then; out of scope is stated; every UI element has a mockup and the file exists; only mockups changed |
+| B1 analysis | `analysis` | `01-analysis.md` | `go` carries no major objection; other verdicts give a reason (`too_big`: at least two parts); there is a story unless the verdict is `reject`; statements about the application are quoted, or say what was searched for; rules and results contain no words that cannot be checked, such as "properly"; a check rules on every major correction before it; the last pass decides every correction; no files changed |
+| B2 story | `story` | `02-story.md` | criteria numbered `AC-1`, `AC-2`, ...; each is Given/When/Then; every rule of the analysis has a criterion or a reason why not; out of scope is stated; every UI element has a mockup and the file exists; only mockups changed |
 | B4 design | `tech_design` | `03-tech-design.md` | every criterion has a step and a way to check it; named files exist or are marked as new; no files changed |
 | B5 development | `development` | `04-development.md` | there are changes, only in allowed files; `README.md` and `CLAUDE.md` exist; lint, build and tests are green |
 | B6 QA | `qa` | `05-qa.md` | only acceptance tests and screenshots changed; lint and build are green; acceptance tests are green; nothing skipped; every criterion has a passing test with its number in the name, or a screenshot |
@@ -56,6 +117,7 @@ A gate is code. A failed check blocks; a reviewer only advises unless you set it
 
 - A rejected result goes back to its author, in the same session, at most `MAX_GATE_FIXES` times.
   Then you decide.
+- An answer to the Analyst's challenges goes through the gate again, together with the result.
 - A command that is not configured is reported as `not_configured`. That is not a pass you can
   rely on.
 - When QA reports bugs, B6 records the failing tests and does not require them to pass.
@@ -79,29 +141,50 @@ role see it.
 - QA's next turn starts with a fresh session. Only a fix for its own gate failure continues one.
 - The Developer may change existing unit tests. Every changed or removed test is listed in
   `04-development.md` and in `06-delivery.md`.
-- The Developer may not change acceptance tests, the stage documents, `.agent-dev.toml`,
-  `.agent-dev/` or `.claude/`.
+- The Developer may not change acceptance tests, the stage documents, `KNOWLEDGE_BASE.md`,
+  `.agent-dev.toml`, `.agent-dev/` or `.claude/`.
 - After `MAX_DEV_QA_ROUNDS` rounds with bugs you choose: allow more rounds, deliver with open
   bugs, or abandon.
 
 ## Your decisions
 
-| Question | Your options |
-|---|---|
-| Your repository has uncommitted changes | continue without them · check again |
-| The project is not green before any change | check again · continue and skip the failing checks |
-| The repository is not ready | try again |
-| The Analyst has objections | answer and analyse again · continue anyway |
-| Approve story version N? | approve · send back with comments |
-| The Architect says the story needs a change | send back to the Product Owner · build it anyway |
-| The Developer (or QA) has a question | answer |
-| QA still finds bugs after N rounds | allow more rounds · deliver with open bugs |
-| The result did not pass the gate | try again, with an optional note |
-| The final checks did not pass | send back to the Developer |
-| Accept the result? | accept and create the branch · send back with comments |
-| Agent call limit reached | allow more calls |
+| Question | Your options | On full auto |
+|---|---|---|
+| Your repository has uncommitted changes | continue without them · check again | continues without them |
+| The project is not green before any change | check again · continue and skip the failing checks | skips the failing checks |
+| The repository is not ready | try again | waits for you |
+| The Analyst has N questions | pick an answer or write your own. What you leave open takes the recommended one | takes the recommended answers |
+| The Analyst advises against building this | explain and analyse again · build it anyway | has it built anyway, unless the application does it already |
+| The Analyst sees more than one story | build the first part now · change the request and analyse again | builds the first part |
+| Approve story version N? | approve · send back with comments | approves |
+| The Architect says the story needs a change | send back to the Product Owner · build it anyway | sends it back once, then builds it anyway |
+| The Developer (or QA) has a question | answer | tells the role to decide itself, twice |
+| QA still finds bugs after N rounds | allow more rounds · deliver with open bugs | delivers with open bugs |
+| The result did not pass the gate | try again, with an optional note | tries again, twice |
+| The final checks did not pass | send back to the Developer | sends it back, twice |
+| Accept the result? | accept and create the branch · send back with comments | accepts |
+| Agent call limit reached | allow more calls | allows them once |
+| Real agents go no further yet | create a branch with what is ready: the analysis and the knowledge base | creates the branch |
 
 Every question also offers **Abandon the run**.
+
+## Full auto
+
+Tick **Full auto** when you start a run, and your description is all it needs from you. The table
+above says what it answers in your place (`FULL_AUTO` in `core/flow.py`).
+
+- **Gates, reviewers and the Analyst's challenges work as always.** Nobody reads the advice of a
+  reviewer before the end, though. Set it to `blocking` if its `high` findings should count.
+- **It says so.** Documents and history mark these decisions with "(full auto)", and
+  `06-delivery.md` lists all of them, next to the open bugs and the skipped checks.
+- **A recommended answer is not your word.** The later passes of the Analyst are told that nobody
+  was asked, and `KNOWLEDGE_BASE.md` never gives such an answer as a decision of yours.
+- **It builds what you asked for, or nothing.** When the Analyst advises against an idea, it has to
+  describe the story all the same. Only when the application does all of it already, it may say no a
+  second time, and then the run waits for you.
+- **It does not go round in circles.** The numbers in the table count for the whole run. After that
+  the run waits for you, and once you have answered it goes on by itself.
+- A [pause](#pauses) still needs you.
 
 ## Pauses
 
@@ -112,15 +195,17 @@ Every question also offers **Abandon the run**.
 | `running`, no worker | the worker was stopped or crashed | **Resume** |
 | `stopped` | the next role is not connected to Claude yet | pick a simulated scenario |
 
-The interrupted step starts again from its beginning and does not count as an attempt.
+A run goes on with the agent call that did not finish. Calls that did finish are kept, and an
+interrupted one does not count as an attempt. The start checks begin again.
 
 ## Files in the target repository
 
 ```
 <target repository>/
 ├─ .agent-dev.toml
+├─ KNOWLEDGE_BASE.md        what the code does not say by itself
 └─ docs/specs/003-<feature>/
-   ├─ 01-analysis.md       verdict, objections, your decisions
+   ├─ 01-analysis.md       verdict, story with rules and examples, your answers, how it was checked
    ├─ 02-story.md          story, criteria, version and your approval
    ├─ mockups/*.html
    ├─ 03-tech-design.md    design, risks, sources, reviewer findings
@@ -200,22 +285,26 @@ acceptance_tests = ["tests/acceptance/**"]
 | Role | Tools | May write | Permission mode |
 |---|---|---|---|
 | Analyst | read, web search | nothing | `dontAsk` |
+| Analyst, when it challenges a result or keeps the knowledge base | read | nothing | `dontAsk` |
 | Product Owner | read, write, edit | `mockups/` | `dontAsk` |
 | Architect | read, web search and fetch | nothing | `dontAsk` |
-| Developer | read, write, edit, shell | the clone, except acceptance tests, stage files, `.agent-dev.toml`, `.agent-dev/`, `.claude/` | `auto` |
+| Developer | read, write, edit, shell | the clone, except acceptance tests, stage files, `KNOWLEDGE_BASE.md`, `.agent-dev.toml`, `.agent-dev/`, `.claude/` | `auto` |
 | QA | read, write, edit, shell | acceptance tests, `screenshots/` | `auto` |
 | Three reviewers | read | nothing | `dontAsk` |
 
 The gates enforce what each role may write. Tool lists and permission modes take effect when a
-role is connected to Claude.
+role is connected to Claude. Today that is the Analyst.
 
 ## Limits
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `MAX_AGENT_CALLS` | agent calls per run before you are asked | 20 |
+| `ANALYST_MIN_PASSES`, `ANALYST_MAX_PASSES` | passes of the Analyst's loop. A simulated run takes those of its scenario | 3 and 5 |
+| `MAX_AGENT_CALLS` | agent calls per run before you are asked. Full auto allows as many again, once | 40 |
 | `MAX_GATE_FIXES` | times an author may fix a rejected result | 2 |
 | `MAX_DEV_QA_ROUNDS` | Developer-QA rounds before you are asked | 3 |
 | `AGENT_TIMEOUT_MINUTES` | time limit of one agent call (used by real agents) | 45 |
 
-A run without corrections takes 8 calls: 5 roles and 3 reviewers.
+A run without corrections takes 18 calls when the Analyst challenges three of four results: 3 passes
+of the Analyst, 4 roles, 4 challenges with 3 answers, 1 update of the knowledge base and 3
+reviewers.

@@ -5,8 +5,8 @@ Approved on 26 December 2026. Update the status here when a step is finished.
 | Step | What becomes real | Status |
 |---|---|---|
 | 1 | the working skeleton, with simulated agents | **built** |
-| 2 | Analyst and the connection to Claude | next |
-| 3 | Product Owner and story reviewer | |
+| 2 | Analyst and the connection to Claude | **built** |
+| 3 | Product Owner and story reviewer | next |
 | 4 | Architect and design reviewer | |
 | 5 | Developer | |
 | 6 | QA and the Developer-QA loop | |
@@ -29,12 +29,19 @@ Taken by the user:
 - A web panel on localhost.
 - A local clone and Claude Code's `auto` mode.
 - When the Analyst objects, the user decides.
+- A run can be on full auto: then it asks nothing and needs only the description.
 - The result is a local branch. Nothing is pushed.
 - Reviewers advise at first.
 - Roles become real in process order.
 - Model and effort per role are set in `.env` or in the panel.
 - Developer and QA work in turns. Every stage writes its own file into the target repository.
 - Everything is written in English.
+- The Analyst is a loop of three to five passes that decides itself when it is done. The strongest
+  model makes the first and the last pass, another model each check in between.
+- Only its first pass asks the user questions.
+- The Analyst challenges the other roles, and they have to answer.
+- It reads `KNOWLEDGE_BASE.md` in the target repository, creates it when there is none and keeps it
+  up to date while a feature is built.
 
 Assumptions:
 
@@ -97,17 +104,80 @@ Done when:
 7. A foreign `Host`, and a POST with a foreign `Origin` (also another localhost port), are refused.
 8. The repository holds no text in another language, and the README commands work as written.
 
+## Step 2: what was built
+
+The connection to Claude, the Analyst as a loop, its challenges to the other roles, and the
+knowledge base. [pipeline.md](pipeline.md) describes how they work. The first automated tests
+(`tests/`, simulated agents only), `evals/analyst.py` for the real Analyst, and a fifth scenario,
+`questions`.
+
+Decided while building:
+
+- **The strongest model is a setting, Opus 5.6 by default.** Fable 5.2 is stronger, but on a Pro
+  plan every call to it is charged to usage credits. That is for the user to choose, on the
+  Settings page.
+- **A check only returns corrections, each with a quote from the code or the analysis.** The last
+  pass decides on them and writes. Drafts that every pass rewrites get worse, not better, and a
+  correction without proof is mostly noise.
+- **One check is enough when it finds nothing serious.** A major correction needs the opinion of a
+  second model, and a check can ask for one more look. At five passes the loop ends.
+- **Every challenge gets an answer with a change or with a quote.** What the author turned down is
+  shown to the user before the approval and in the delivery document.
+- **Each stage is challenged once per run,** not in every Developer-QA round, and by default on
+  another model than the authors use.
+- **The knowledge base holds what the code does not say.** Agents propose entries, code writes
+  them, and only when the quoted source exists. An overview of files is left out on purpose: it
+  gets old and does not help agents.
+- **A turn is a series of phases, each saved when it ends.** A pause or a crash never costs a
+  finished call.
+- **"Build it anyway" goes back to the Analyst,** which then describes the story. Without that the
+  Product Owner had nothing to work from.
+- **40 calls per run instead of 20.** A run without surprises takes 18, with challenges and
+  knowledge updates, and one with a bug round 21.
+
+Measured with the real Analyst on the example application (`evals/`), Opus 5.6 for the first and
+last pass and Sonnet 5.6 for the check in between:
+
+| Idea | Verdict | Passes | API price | Time |
+|---|---|---|---|---|
+| good | go | 3 | $0.57 | 110 s |
+| pointless: the application does it already | do not build, after one question | 3 | $0.33 | 80 s |
+| unclear | go, after three questions | 3 | $0.75 | 190 s |
+| too big | eight parts, the first one described | 3 | $0.59 | 168 s |
+
+Two more runs, with Sonnet 5.6 first and last and Haiku 5.5 as the first check, took four passes
+($0.35 and $0.43). Haiku's major corrections went to Opus 5.5, which confirmed two and refuted one.
+In one of these runs the repository had a knowledge base already: a note in it ("no cookies")
+became the Analyst's first question, and an entry whose source was gone was removed.
+
+The challenges and the knowledge update were tried on Sonnet 5.6 in a run whose other roles were
+simulated. In four stages the Analyst raised 12 challenges, among them a highlight that nobody
+would have seen and tests that a broken page would have passed. One was noise, and the prompt now
+rules it out. A real Architect accepted what held and corrected its design. A challenge costs about
+$0.11, an answer $0.16 and an update of the knowledge base $0.07.
+
+Of the authors only the Architect has met a real challenge so far, so each of the next steps has to
+look at the challenges of its role again.
+
+## Changed after step 2
+
+- **Full auto:** a box in the form for a new run. One table in `core/flow.py` holds the reply to
+  every kind of question. Replies that lead back are limited per run, and what full auto chose is
+  never written down as the user's word.
+- When the Analyst advises against an idea, full auto has it built all the same, unless the
+  application does it already. An earlier wording, "a version worth building", made the real Analyst
+  invent changes that nobody had asked for.
+
 ## Next steps
 
 On your own repository a run ends at the last role that is already real, so every step gives
-something usable. The first automated tests come with step 2.
+something usable.
 
 | Step | What becomes real | Done when |
 |---|---|---|
-| 2 | **Analyst** and the connection to Claude: token counting, pause on the plan limit, `agent-dev doctor` (login, and a short check that `auto` mode does not write outside the clone) | the verdict is right for 4 known ideas: good, pointless, unclear, too big |
 | 3 | **Product Owner** and story reviewer | a story passes B2 and the reviewer catches a planted criterion that cannot be tested |
 | 4 | **Architect** and design reviewer | the design covers every criterion, and an impossible story is sent back |
-| 5 | **Developer:** suggesting `.agent-dev.toml`, copying needed files that are not in git, detecting weakened checks (`noqa`, skipped tests, changed configuration) | the example passes B5, then a small feature on `forex_forecast` |
+| 5 | **Developer:** `agent-dev doctor` (a short check that `auto` mode does not write outside the clone; planned for step 2, but the Analyst only reads), suggesting `.agent-dev.toml`, copying needed files that are not in git, detecting weakened checks (`noqa`, skipped tests, changed configuration) | the example passes B5, then a small feature on `forex_forecast` |
 | 6 | **QA and the loop:** Playwright CLI, new tests must fail on the old code (an import error does not count) | QA catches a planted bug and passes the correct version |
 | 7 | **Code reviewer and delivery:** trial merge with the current base branch, secret scan, clone cleanup, automatic resume after a limit | a full run on `forex_forecast`, from description to accepted branch |
 
@@ -117,14 +187,15 @@ Later: a shorter path for small changes, Docker, pull requests, parallel runs.
 
 | From | For |
 |---|---|
-| `qa-pipeline`: `src/qa_common/claude_cli.py` and `llm.py` (`_run_query`, `_parse`, `CLEARED_ENV`, `_make_claude_cli`) | the real agent in step 2 |
 | the `create-spec` skill (`references/`: spec template, checklist, test stacks) | the Product Owner, QA and story reviewer prompts |
 
 ## Risks that remain
 
-- Nobody knows yet how much of a plan's limit one run uses. Measure from step 2; the call limit
-  works from the start.
+- Nobody knows yet how much of a plan's limit a whole run uses, only what the Analyst's part costs
+  (above). Every call shows its tokens and its price in the panel, and the call limit stops a run.
 - `auto` mode is not a hard barrier and Claude Code's sandbox does not work on native Windows.
   Until there is Docker, use trusted repositories only.
+- On full auto nobody reads the story before the Developer, who will have a shell, starts. Look at
+  this again in step 5.
 - The hardest part, the Developer-QA loop, runs with real agents only in steps 5 and 6. Its
-  commands, ports and gates already work, and `auto` mode gets checked in step 2.
+  commands, ports and gates already work, and `auto` mode gets checked in step 5.

@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
 from agent_dev.agents.roles import Role
+
+# work: the author's own job | answer: its reply to the Analyst's challenges
+Part = Literal["work", "answer", "challenge", "review", "knowledge"]
 
 
 @dataclass(frozen=True)
 class AgentRequest:
     role: Role
     stage: str
+    part: Part
     iteration: int  # 1 for the stage's first turn in this run
     attempt: int  # above 1 when the gate rejected the previous answer
     system_prompt: str
@@ -26,21 +30,25 @@ class AgentRequest:
     effort: str
     timeout_seconds: int
     feedback: str = ""
-    resume: str | None = None  # session to continue, for gate fixes
+    resume: str | None = None  # session to continue
 
 
 @dataclass(frozen=True)
 class AgentResult:
     output: BaseModel
     session_id: str | None = None
+    model: str = ""  # the one that answered; empty when it is not known
     tokens_in: int = 0
     tokens_out: int = 0
+    cost_usd: float = 0.0  # of the whole session, with the calls before this one
+    note: str = ""  # something you should see in the run's events
 
 
 class AgentRunner(Protocol):
     def run(self, request: AgentRequest) -> AgentResult:
         """Return the agent's structured answer.
 
-        Raises PlanLimitReached or EnvironmentFailure. Neither counts as an attempt.
+        Raises PlanLimitReached, EnvironmentFailure or SessionLost. None of them counts as an
+        attempt.
         """
         ...

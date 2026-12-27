@@ -1,0 +1,30 @@
+{
+  "base": "analysis-draft.json",
+  "replace": {
+    "the open tasks are still chosen, and Buy milk is gone from the list": "the open tasks are still chosen, and Buy milk stays in the list, crossed out"
+  },
+  "add": {
+    "questions": [
+      {
+        "id": "Q-1",
+        "question": "Should the list show finished tasks when you open the page, before you choose anything?",
+        "why": "You say that finished tasks are in the way. Hiding them from the start saves a click, but somebody new may think that they are lost.",
+        "options": [
+          "Yes, start with all tasks",
+          "No, start with the open tasks only"
+        ],
+        "recommended": "Yes, start with all tasks"
+      },
+      {
+        "id": "Q-2",
+        "question": "Should your choice stay after you mark a task or reload the page?",
+        "why": "It decides whether you can work through the open tasks one by one, or land on the whole list after every click.",
+        "options": [
+          "Yes, until I choose something else",
+          "No, always go back to all tasks"
+        ],
+        "recommended": "Yes, until I choose something else"
+      }
+    ]
+  }
+}

@@ -51,6 +51,27 @@ def _apply_patch(patch: Path, cwd: Path) -> None:
         raise EnvironmentFailure(f"The example patch {patch.name} does not apply:\n{message}")
 
 
+def _load(reference: Path, name: str) -> dict[str, Any]:
+    """An answer file. It may describe only how it differs from another one:
+
+    `base` names that file, `replace` holds texts to exchange in it, `add` holds what comes on
+    top: lists grow, everything else is set.
+    """
+    data = json.loads((reference / "answers" / name).read_text(encoding="utf-8"))
+    if isinstance(data.get("result"), dict):  # the reply to a challenge
+        data["result"] = _derive(reference, data["result"])
+    return _derive(reference, data)
+
+
+def _derive(reference: Path, data: dict[str, Any]) -> dict[str, Any]:
+    if "base" not in data:
+        return data
+    full = _fill(_load(reference, data["base"]), data.get("replace", {}))
+    for key, value in data.get("add", {}).items():
+        full[key] = [*full.get(key, []), *value] if isinstance(value, list) else value
+    return full
+
+
 class SimulatedRunner:
     def __init__(self, reference: Path, scenario: str, run_dir: Path, delay: float) -> None:
         data = load_scenarios(reference)
@@ -64,27 +85,30 @@ class SimulatedRunner:
         self.delay = delay
 
     def run(self, request: AgentRequest) -> AgentResult:
-        role = request.role.key
+        name = request.role.key
+        if request.part not in ("work", "review"):
+            name = f"{request.part}_{request.stage}"
         marker = self.run_dir / "simulated-limit-hit"
-        if self.scenario.get("limit_before") == role and not marker.exists():
+        if self.scenario.get("limit_before") == name and not marker.exists():
             marker.touch()
             raise PlanLimitReached(datetime.now().astimezone() + LIMIT_PAUSE)
 
         time.sleep(self.delay)
-        sequence = self.scenario.get(role) or self.defaults[role]
-        answer = self.answers[sequence[min(request.iteration, len(sequence)) - 1]]
+        sequence = self.scenario.get(name) or self.defaults[name]
+        answer = sequence[min(request.iteration, len(sequence)) - 1]
+        work = self.answers.get(answer, {})
         placeholders = {"{spec}": request.spec_dir, "{feedback}": request.feedback}
 
-        if patch := answer.get("patch"):
+        if patch := work.get("patch"):
             _apply_patch(self.reference / patch, request.cwd)
-        for copy in answer.get("copy", []):
+        for copy in work.get("copy", []):
             target = request.cwd / _fill(copy["to"], placeholders)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(self.reference / copy["from"], target)
-        if append := answer.get("append"):
+        if append := work.get("append"):
             with (request.cwd / append["file"]).open("a", encoding="utf-8", newline="\n") as file:
                 file.write(_fill(append["text"], placeholders))
 
-        data = json.loads((self.reference / answer["output"]).read_text(encoding="utf-8"))
+        data = _load(self.reference, f"{work.get('output', answer)}.json")
         output = request.output_model.model_validate(_fill(data, placeholders))
-        return AgentResult(output, session_id=f"simulated-{role}-{request.iteration}")
+        return AgentResult(output, session_id=f"simulated-{name}-{request.iteration}")

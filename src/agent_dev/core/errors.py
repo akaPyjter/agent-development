@@ -9,6 +9,10 @@ class EnvironmentFailure(Exception):
     """A tool, a command or a repository does not work. The run can be resumed."""
 
 
+class SessionLost(EnvironmentFailure):
+    """The conversation to continue does not exist any more. The author has to start afresh."""
+
+
 class PlanLimitReached(Exception):
     """The Claude plan has no capacity left until `resets_at`."""
 

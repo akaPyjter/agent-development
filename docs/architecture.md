@@ -48,23 +48,34 @@ parent folders.
 
 ## One turn of a stage
 
-1. Remember the clone's commit (the checkpoint).
-2. Start what must run while the author works (the application, for QA).
-3. Call the agent. It returns data that fits the stage's contract.
-4. Run the gate. If it fails, ask the same author again.
-5. Call the reviewer, if the gate passed.
-6. Render the stage document from the data, the gate result and your decisions.
-7. Commit, and clear the checkpoint.
+A turn begins at the clone's current commit (the checkpoint) and goes through phases:
+
+| Phase | What happens | Next |
+|---|---|---|
+| `work` | the author does the job and returns data that fits the stage's contract. For QA the application runs meanwhile | `gate` |
+| `gate` | code checks the result | failed: `work` again, in the same session. Passed: `challenge` |
+| `challenge` | the Analyst questions the result, once per stage and run | with challenges: `work`, where the author answers. Without: `review` |
+| `review` | the reviewer reads the result | `knowledge`, or `work` when a blocking reviewer finds something |
+| `knowledge` | changes to `KNOWLEDGE_BASE.md` are proposed by an agent, checked and written by code | `finish` |
+| `finish` | the stage document is rendered from the data, the gate result and your decisions. Everything is committed | |
+
+A phase makes at most one agent call. When it ends, the run is saved together with a snapshot of the
+clone (a commit on no branch). A pause or a crash therefore repeats one phase and never a call that
+was finished.
 
 `core/flow.py` then maps the result to the next step. It is a pure function.
+
+Each pass of the Analyst's loop is one turn of the stage `analysis`. Which pass comes next, and on
+which model, is decided by another pure function, `stages/analysis/loop.py`.
 
 ## Failures and recovery
 
 | What happens | Result |
 |---|---|
-| plan usage limit | status `paused`; after Resume the step repeats |
+| plan usage limit | status `paused`; after Resume the interrupted phase repeats |
 | setup fails, the application does not start, git fails | status `failed`; **Try again** repeats the step |
-| the worker is killed | the panel offers **Resume**; the new worker resets the clone to the checkpoint |
+| the worker is killed | the panel offers **Resume**; the new worker brings the clone back to the last snapshot |
+| an agent's session is gone | the author starts afresh with its whole task |
 | agent call limit | a question to you |
 | the history cannot be written | the run's folder stays; the panel says why and offers **Save the history** |
 
@@ -94,12 +105,22 @@ What it does not do:
 - The orchestrator commits with `--no-verify`: git hooks of the target repository do not run. Put
   the checks you rely on into `.agent-dev.toml`.
 
-Planned together with real agents (step 2, not built yet):
+For real agents (`agents/claude.py`):
 
-- Claude Code settings that block reads and writes outside the clone, no claude.ai connectors, no
-  auto memory or personal settings, and a rule against `git push`.
+- Claude Code runs without your settings, memory, hooks, skills, MCP servers and claude.ai
+  connectors.
+- Agents that only read run in `dontAsk` mode, where reading works in the clone only. Tried with
+  the real program: `Read` and `Grep` outside the clone are refused.
+- `@path` and `/command` in your description stay plain text.
+- With `CLAUDE_AUTH=plan` no API key reaches Claude Code, so nothing is billed to one by accident.
+- The Analyst may search the web. Its prompt tells it to keep code and names out of the search
+  words; nothing enforces that. Remove `WebSearch` in `agents/roles.py` if that is not enough.
+
+Planned with the Developer and QA, who get a shell:
+
+- a rule against `git push`, and settings that block writes outside the clone
 - `agent-dev doctor`, which checks the login and tries that `auto` mode does not write outside the
-  clone.
+  clone
 
 Even then `auto` mode is not a hard barrier, and Claude Code's sandbox is not available on native
 Windows.
@@ -114,6 +135,12 @@ Windows.
 | What `setup` creates or changes stays out of the branch | lock files and build output are not part of the feature |
 | Code renders the stage documents | the same layout every time, and later roles cannot rewrite earlier documents |
 | Evidence from JUnit XML and screenshot files | QA must not certify itself |
+| The Analyst's checks run on other models | a model that reads its own text again repeats its own mistakes; another strong one finds more. Strong models come first, because light ones add little |
+| Checks return corrections, and one last pass writes | when every pass rewrites the text, good parts get lost and invented problems get in |
+| 3 to 5 passes, and the checks decide | later rounds bring more false alarms than findings |
+| Only the first pass asks you | you are interrupted once, with everything at once |
+| The Analyst asks with a recommended answer | a question you can answer with one click, and a draft that does not wait |
+| Knowledge as numbered entries with a source | whole files written by a model get worse with every rewrite, and an overview of what the code shows anyway does not help agents |
 | Reviewers advise at first | LLM reviewers reject much correct work, and each false alarm costs a round. Switch one to `blocking` after it has caught planted mistakes and passed correct work |
 | Code is reviewed once, at the end | review in every round is where tokens go |
 | Files instead of a database | readable, with one kind of writer per file |
@@ -132,3 +159,24 @@ Checked when the plan was written (December 2026):
 - [Using the Agent SDK with a claude.ai plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
 - [Archon on Windows](https://archon.diy/deployment/windows/), [bmad-loop](https://github.com/bmad-code-org/bmad-loop), [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)
 - [Playwright CLI](https://playwright.dev/agent-cli/introduction)
+
+For the Analyst:
+
+- Checking and repairing text: [cross-model review](https://arxiv.org/abs/2610.01471),
+  [more rounds, more noise](https://arxiv.org/abs/2603.16244),
+  [repair that damages](https://arxiv.org/abs/2607.17641),
+  [when to stop](https://arxiv.org/abs/2606.27009)
+- Knowledge files: [overview files do not help agents](https://arxiv.org/abs/2602.11988),
+  [itemised updates (ACE)](https://arxiv.org/abs/2510.04618),
+  [Cline Memory Bank](https://docs.cline.bot/best-practices/memory-bank)
+- Stories: [Example Mapping](https://cucumber.io/docs/bdd/example-mapping/),
+  [SPIDR](https://www.mountaingoatsoftware.com/agile/five-simple-but-powerful-ways-to-split-user-stories),
+  [EARS](https://alistairmavin.com/ears/),
+  [four big risks](https://www.svpg.com/four-big-risks/),
+  [asking about unclear requests](https://arxiv.org/abs/2502.13069)
+- Models: [prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2),
+  [Fable on a plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan)
+- Others who do this: [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD),
+  [spec-kit](https://github.com/github/spec-kit), [superpowers](https://github.com/obra/superpowers),
+  [OpenSpec](https://github.com/Fission-AI/OpenSpec),
+  [compound engineering](https://github.com/EveryInc/compound-engineering-plugin)

@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -54,6 +55,7 @@ else:
 
 
 Model = TypeVar("Model", bound=BaseModel)
+_repos_lock = threading.Lock()  # the panel may start two runs at the same moment
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -164,9 +166,10 @@ class Store:
         return [Path(line) for line in read_text(self.repos_file).splitlines() if line.strip()]
 
     def remember_repo(self, repo: Path) -> None:
-        known = self.repos()
-        if repo not in known:
-            write_atomic(self.repos_file, "".join(f"{path}\n" for path in [*known, repo]))
+        with _repos_lock:
+            known = self.repos()
+            if repo not in known:
+                write_atomic(self.repos_file, "".join(f"{path}\n" for path in [*known, repo]))
 
     # --- events ---
 
@@ -214,6 +217,11 @@ class Store:
         if not path.is_file():
             return None
         return model.model_validate_json(read_text(path))
+
+    def drop_outputs(self, run_id: int, stage: str, iteration: int) -> None:
+        """Forget a turn that starts again: its result, review, challenges and evidence."""
+        for path in (self.run_dir(run_id) / "outputs").glob(f"*{stage}-{iteration}.json"):
+            path.unlink()
 
     # --- one worker per run ---
 

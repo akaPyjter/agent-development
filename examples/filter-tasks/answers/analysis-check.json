@@ -1,0 +1,14 @@
+{
+  "summary": "The facts hold: one function builds the list and nothing filters it. The rules can be built and tested, except for one result that a tester would have to guess.",
+  "corrections": [
+    {
+      "severity": "minor",
+      "file": "{spec}/01-analysis.md",
+      "quote": "When no task fits the choice, a message says so.",
+      "problem": "It does not say what the message reads and what happens to the list.",
+      "consequence": "A tester cannot tell an empty list from a page that failed.",
+      "proposal": "When no task fits the choice, the text \"No tasks match this filter.\" stands in place of the list."
+    }
+  ],
+  "another_check": false
+}

@@ -1,8 +1,9 @@
 from typing import Any
 
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import GateResult, Review
+from agent_dev.core.models import Challenges, GateResult, Review
 from agent_dev.stages.base import Stage, StageContext, Turn, feature_brief, feature_diff
+from agent_dev.stages.challenges import disagreements
 from agent_dev.stages.checks import run_acceptance, run_checks
 from agent_dev.stages.delivery.contract import DeliveryFacts
 from agent_dev.stages.qa.contract import QaReport
@@ -18,7 +19,7 @@ class DeliveryStage(Stage):
     def review_task(self, ctx: StageContext) -> str:
         spec = ctx.run.spec_dir
         story = f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`."
-        return "\n\n".join([feature_brief(ctx.run), story, feature_diff(ctx)])
+        return "\n\n".join([feature_brief(ctx), story, feature_diff(ctx)])
 
     def gate(self, ctx: StageContext, output: None, gate: GateResult) -> None:
         dirty = ctx.changes(self.document)
@@ -52,6 +53,13 @@ class DeliveryStage(Stage):
             review = ctx.output(f"review-{stage}", number, Review)
             for finding in review.findings if review else []:
                 findings.append(f"**{finding.severity}** ({finding.file}): {finding.comment}")
+        rejected = []
+        # you saw those of the story when you approved it, unless the run did that for you
+        unseen = ("story",) if run.full_auto else ()
+        for stage in (*unseen, "tech_design", "development", "qa"):
+            for number in range(1, run.iterations.get(stage, 0) + 1):
+                challenges = ctx.output(f"challenge-{stage}", number, Challenges)
+                rejected += [f"{stage}, {line}" for line in disagreements(challenges)]
         qa = ctx.output("qa", run.iterations.get("qa", 0), QaReport)
         bugs = (
             [f"{b.title} ({b.criterion})" for b in qa.bugs] if qa and qa.verdict == "bugs" else []
@@ -60,6 +68,7 @@ class DeliveryStage(Stage):
         return DeliveryFacts(
             changed_files=changed,
             open_findings=findings,
+            disagreements=rejected,
             open_bugs=bugs,
             test_changes=list(dict.fromkeys(notes)),
         )
@@ -76,4 +85,5 @@ class DeliveryStage(Stage):
             "acceptance": acceptance,
             "tokens": sum(call.tokens_in + call.tokens_out for call in ctx.run.usage),
             "seconds": sum(call.seconds for call in ctx.run.usage),
+            "cost": sum(call.cost_usd for call in ctx.run.usage),
         }

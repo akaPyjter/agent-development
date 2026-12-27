@@ -1,0 +1,20 @@
+{
+  "summary": "Every rule of the analysis is in the criteria and means the same there. One case is missing, and one criterion may ask for more than the user does.",
+  "challenges": [
+    {
+      "severity": "major",
+      "file": "{spec}/02-story.md",
+      "quote": "Three filter links above the list: All, Active, Done",
+      "challenge": "What does the user see after adding a task while Done is chosen?",
+      "consequence": "The new task is open. If Done stayed chosen, it would not be listed, and the user would think that it was lost.",
+      "suggestion": "Say that adding a task leads back to All."
+    },
+    {
+      "severity": "minor",
+      "file": "{spec}/02-story.md",
+      "quote": "the chosen filter is highlighted: bold and underlined",
+      "challenge": "Is it necessary to lay down the look? The rule only says that the user sees which choice is active.",
+      "consequence": "A matter of taste becomes a criterion that needs a screenshot of its own."
+    }
+  ]
+}

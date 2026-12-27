@@ -1,0 +1,17 @@
+{% macro knowledge_report(report) %}
+{% if report.created %}
+`KNOWLEDGE_BASE.md` did not exist and was created.
+
+{% endif %}
+{% for line in report.applied %}
+- {{ line }}
+{% endfor %}
+{% if report.refused %}
+
+Left out, because the source or the change did not check out:
+
+{% for line in report.refused %}
+- {{ line }}
+{% endfor %}
+{% endif %}
+{% endmacro %}

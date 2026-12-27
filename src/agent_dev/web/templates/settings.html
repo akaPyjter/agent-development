@@ -17,14 +17,21 @@
 
 <form method="post" action="/settings" class="stack">
   <table>
-    <thead><tr><th>Job</th><th>Model</th><th>Effort</th><th>Review mode</th></tr></thead>
+    <thead><tr><th>Job</th><th>Model</th><th>Effort</th><th>Mode</th></tr></thead>
     <tbody>
-    {% for job in jobs + reviewers %}
+    {% for job in jobs %}
+      {% set models_key = job.key ~ ("_MODELS" if job.models else "_MODEL") %}
       <tr>
-        <td>{{ "QA" if job == "QA" else job | replace("_", " ") | capitalize }}</td>
-        <td><input name="{{ job }}_MODEL" value="{{ values[job ~ '_MODEL'] }}" list="models" data-testid="{{ job }}_MODEL"></td>
-        <td>{{ choice(job ~ "_EFFORT", efforts) }}</td>
-        <td>{% if job in reviewers %}{{ choice(job ~ "_MODE", modes) }}{% endif %}</td>
+        <td>{{ job.title }}{% if job.help %}<br><span class="hint">{{ job.help }}</span>{% endif %}</td>
+        <td class="model">
+          {% if job.models %}
+          <textarea name="{{ models_key }}" rows="4" data-testid="{{ models_key }}">{{ values[models_key] | replace(",", "\n") }}</textarea>
+          {% else %}
+          <input name="{{ models_key }}" value="{{ values[models_key] }}" list="models" data-testid="{{ models_key }}">
+          {% endif %}
+        </td>
+        <td>{{ choice(job.key ~ "_EFFORT", efforts) }}</td>
+        <td>{% if job.mode %}{{ choice(job.key ~ "_MODE", job.modes) }}{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -35,7 +42,7 @@
       <tr>
         <td><code>{{ field.key }}</code></td>
         <td>
-          {% if field.kind == "auth" %}{{ choice(field.key, auth_modes) }}
+          {% if field.choices %}{{ choice(field.key, field.choices) }}
           {% else %}<input name="{{ field.key }}" value="{{ values[field.key] }}" data-testid="{{ field.key }}">{% endif %}
         </td>
         <td class="hint">{{ field.help }}</td>

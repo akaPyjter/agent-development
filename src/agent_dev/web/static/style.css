@@ -34,6 +34,15 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .field { display: flex; flex-direction: column; gap: .25rem; }
 .with-button { display: flex; gap: .6rem; }
 .with-button button { align-self: stretch; white-space: nowrap; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .9rem .9rem; margin: 0; }
+legend { font-weight: 600; padding: 0 .3rem; }
+fieldset .hint { margin: .1rem 0 .5rem; }
+.choice { flex-direction: row; gap: .5rem; font-weight: 400; margin: .3rem 0; }
+.choice input { width: auto; margin: .3rem 0 0; }
+.own { font-weight: 400; margin-top: .6rem; }
+td.model { min-width: 15rem; }
+td select { min-width: 7.5rem; }
+td .hint { font-size: .82rem; }
 .enter-key { position: absolute; left: -10000px; }
 .buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
 .badge { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; border: 1px solid currentColor; border-radius: 999px; padding: .1rem .55rem; vertical-align: middle; color: var(--muted); }

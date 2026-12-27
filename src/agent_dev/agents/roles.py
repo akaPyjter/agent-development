@@ -1,7 +1,11 @@
-"""The eight roles: what each may use and write, and whether it is connected to Claude yet.
+"""The roles: what each may use and write, and whether it is connected to Claude yet.
 
-`writes` and `never_writes` are globs relative to the clone. `{spec}` is the run's spec folder and
-`{acceptance}` stands for the acceptance test globs from `.agent-dev.toml`. The gates enforce them.
+The Analyst appears three times: it analyses the request, challenges the results of the others and
+keeps the knowledge base. Each has a prompt, a model and an effort of its own.
+
+`writes` and `never_writes` are globs relative to the clone. `{spec}` is the run's spec folder,
+`{acceptance}` stands for the acceptance test globs from `.agent-dev.toml` and `{knowledge}` for
+KNOWLEDGE_BASE.md. The gates enforce them.
 """
 
 from __future__ import annotations
@@ -9,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from agent_dev.target.knowledge import is_knowledge_base
 from agent_dev.target.profile import Profile
 
 READ = ("Read", "Glob", "Grep")
@@ -33,6 +38,9 @@ class Role:
                 if glob == "{acceptance}":
                     if profile.is_acceptance_test(path):
                         return True
+                elif glob == "{knowledge}":
+                    if is_knowledge_base(path):
+                        return True
                 elif PurePosixPath(path).full_match(glob.replace("{spec}", spec_dir)):
                     return True
             return False
@@ -43,7 +51,9 @@ class Role:
 ROLES: dict[str, Role] = {
     role.key: role
     for role in (
-        Role("analyst", "ANALYST", "Analyst", (*READ, "WebSearch"), "dontAsk"),
+        Role("analyst", "ANALYST", "Analyst", (*READ, "WebSearch"), "dontAsk", real=True),
+        Role("challenger", "ANALYST_CHALLENGE", "Analyst", READ, "dontAsk", real=True),
+        Role("knowledge", "ANALYST_KNOWLEDGE", "Analyst", READ, "dontAsk", real=True),
         Role(
             "product_owner",
             "PRODUCT_OWNER",
@@ -63,6 +73,7 @@ ROLES: dict[str, Role] = {
             never_writes=(
                 "{acceptance}",
                 "{spec}/**",
+                "{knowledge}",
                 ".agent-dev.toml",
                 ".agent-dev/**",
                 ".claude/**",

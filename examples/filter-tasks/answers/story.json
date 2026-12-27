@@ -18,37 +18,55 @@
       "id": "AC-1",
       "given": "there are open and done tasks",
       "when": "the user opens the start page",
-      "then": "every task is listed and All is marked as the chosen filter"
+      "then": "every task is listed and All is marked as the chosen filter",
+      "rules": [
+        "R-2"
+      ]
     },
     {
       "id": "AC-2",
       "given": "there are open and done tasks",
       "when": "the user chooses Active",
-      "then": "only open tasks are listed and Active is marked as chosen"
+      "then": "only open tasks are listed and Active is marked as chosen",
+      "rules": [
+        "R-1"
+      ]
     },
     {
       "id": "AC-3",
       "given": "there are open and done tasks",
       "when": "the user chooses Done",
-      "then": "only done tasks are listed and Done is marked as chosen"
+      "then": "only done tasks are listed and Done is marked as chosen",
+      "rules": [
+        "R-1"
+      ]
     },
     {
       "id": "AC-4",
       "given": "no task matches the chosen filter",
       "when": "the page is shown",
-      "then": "the text 'No tasks match this filter.' is shown instead of the list"
+      "then": "the text 'No tasks match this filter.' is shown instead of the list",
+      "rules": [
+        "R-4"
+      ]
     },
     {
       "id": "AC-5",
       "given": "the Active filter is chosen",
       "when": "the user marks a task done",
-      "then": "the Active filter stays chosen and the task leaves the list"
+      "then": "the Active filter stays chosen and the task leaves the list",
+      "rules": [
+        "R-3"
+      ]
     },
     {
       "id": "AC-6",
       "given": "any filter is chosen",
       "when": "the page is shown",
-      "then": "the chosen filter is highlighted: bold and underlined"
+      "then": "the chosen filter is highlighted: bold and underlined",
+      "rules": [
+        "R-1"
+      ]
     }
   ],
   "edge_cases": [
