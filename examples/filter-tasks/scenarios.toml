@@ -1,8 +1,14 @@
-# Which prepared answer each role gives. A role's n-th turn takes the n-th name; after the last
-# one the last repeats. A scenario overrides the defaults.
+# Which prepared answer each agent call gets: the name of a file in `answers/`, without `.json`.
+# The n-th turn takes the n-th name; after the last one the last repeats. A scenario overrides the
+# defaults. The Analyst's loop keeps to its default limits here, whatever your settings say: another
+# number of checks would not fit the prepared answers.
+#
+# The authors and reviewers are listed by role. The other calls are `challenge_<stage>` (the
+# Analyst questions a result), `answer_<stage>` (its author answers) and `knowledge_<stage>` (the
+# Analyst keeps KNOWLEDGE_BASE.md).
 
 [defaults]
-analyst = ["analysis-go"]
+analyst = ["analysis-draft", "analysis-check", "analysis-final"]
 product_owner = ["story", "story-revised"]
 architect = ["tech-design"]
 developer = ["dev-complete", "dev-followup"]
@@ -10,15 +16,40 @@ qa = ["qa-ok"]
 story_reviewer = ["story-review"]
 design_reviewer = ["design-review"]
 code_reviewer = ["code-review"]
+challenge_story = ["challenge-story"]
+answer_story = ["answer-story"]
+challenge_tech_design = ["challenge-tech-design"]
+answer_tech_design = ["answer-tech-design"]
+challenge_development = ["challenge-development"]
+answer_development = ["answer-development"]
+challenge_qa = ["challenge-qa"]
+knowledge_development = ["knowledge-development", "knowledge-unchanged"]
 
 [scenarios.happy]
 title = "Everything goes through"
 description = "Each stage passes the first time. You approve the story and accept the result."
 
+[scenarios.questions]
+title = "The Analyst has questions"
+description = "Answer two questions. Then two models find and confirm a mistake in the draft."
+analyst = [
+    "analysis-draft-questions",
+    "analysis-check-major",
+    "analysis-check-confirms",
+    "analysis-final-answered",
+]
+
 [scenarios.objection]
-title = "The Analyst objects"
-description = "The Analyst has a question first. Answer it, or tell the run to continue anyway."
-analyst = ["analysis-objection", "analysis-after-answer"]
+title = "The Analyst advises against it"
+description = "The list cannot get long today. Explain why you want it, or build it anyway."
+analyst = [
+    "analysis-draft-against",
+    "analysis-check-against",
+    "analysis-final-against",
+    "analysis-draft",
+    "analysis-check",
+    "analysis-final",
+]
 
 [scenarios.bugs]
 title = "QA finds a bug"
@@ -31,58 +62,32 @@ title = "Plan limit reached"
 description = "The run pauses before the Developer, as with a used-up plan. Press Resume."
 limit_before = "developer"
 
-[answers.analysis-go]
-output = "answers/analysis-go.json"
-
-[answers.analysis-objection]
-output = "answers/analysis-objection.json"
-
-[answers.analysis-after-answer]
-output = "answers/analysis-after-answer.json"
+# --- what else an answer does in the clone, and `output` when its file has another name ---
 
 [answers.story]
-output = "answers/story.json"
 copy = [{ from = "mockups/filter-bar.html", to = "{spec}/mockups/filter-bar.html" }]
 
 [answers.story-revised]
-output = "answers/story-revised.json"
 copy = [{ from = "mockups/filter-bar.html", to = "{spec}/mockups/filter-bar.html" }]
 
-[answers.story-review]
-output = "answers/story-review.json"
-
-[answers.tech-design]
-output = "answers/tech-design.json"
-
-[answers.design-review]
-output = "answers/design-review.json"
-
 [answers.dev-complete]
-output = "answers/dev-complete.json"
 patch = "patches/feature.patch"
 
 [answers.dev-with-bug]
-output = "answers/dev-complete.json"
+output = "dev-complete"
 patch = "patches/feature-with-bug.patch"
 
 [answers.dev-fix]
-output = "answers/dev-fix.json"
 patch = "patches/bugfix.patch"
 
 [answers.dev-followup]
-output = "answers/dev-followup.json"
 append = { file = "README.md", text = "\n<!-- After review: {feedback} -->\n" }
 
 [answers.qa-ok]
-output = "answers/qa-ok.json"
 copy = [
     { from = "qa/test_filter_tasks.py", to = "tests/acceptance/test_filter_tasks.py" },
     { from = "qa/AC-6.png", to = "{spec}/screenshots/AC-6.png" },
 ]
 
 [answers.qa-bugs]
-output = "answers/qa-bugs.json"
 copy = [{ from = "qa/test_filter_tasks.py", to = "tests/acceptance/test_filter_tasks.py" }]
-
-[answers.code-review]
-output = "answers/code-review.json"

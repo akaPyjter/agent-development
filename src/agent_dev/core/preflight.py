@@ -62,7 +62,7 @@ def run_preflight(run: Run, store: Store) -> Outcome:
     if state.dirty and not run.dirty_ok:
         return Outcome("dirty", "\n".join(state.dirty[:30]))
     if state.dirty:
-        gate.notes.append(f"{len(state.dirty)} uncommitted change(s) left out, as you chose")
+        gate.notes.append(f"{len(state.dirty)} uncommitted change(s) left out")
 
     clone_dir = store.clone_dir(run.id)
     remove_clone(clone_dir)

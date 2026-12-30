@@ -1,0 +1,13 @@
+{
+  "summary": "The design is small and touches only what the criteria need.",
+  "challenges": [
+    {
+      "severity": "major",
+      "file": "{spec}/03-tech-design.md",
+      "quote": "Each toggle form sends the current filter",
+      "challenge": "What happens with a page that was opened before the update? Its forms do not send a filter.",
+      "consequence": "Marking a task there would end in an error page, and the user would not know whether it worked.",
+      "suggestion": "Treat a missing filter as All."
+    }
+  ]
+}

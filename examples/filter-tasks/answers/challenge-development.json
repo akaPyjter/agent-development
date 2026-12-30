@@ -1,0 +1,12 @@
+{
+  "summary": "The examples of the analysis come out as described. One edge case deserves a second look.",
+  "challenges": [
+    {
+      "severity": "minor",
+      "file": "app.py",
+      "quote": "links.append(f'<a href=\"{href}\" data-testid=\"filter-{status}\"{mark}>{label}</a>')",
+      "challenge": "With a filter that does not exist, is any link still marked as chosen?",
+      "consequence": "The page would list all tasks, but no choice would be active, which the story does not allow."
+    }
+  ]
+}

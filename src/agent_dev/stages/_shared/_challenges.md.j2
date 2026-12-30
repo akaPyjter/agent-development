@@ -1,0 +1,20 @@
+{% macro challenge_list(round) %}
+{% if round.summary %}
+{{ round.summary }}
+
+{% endif %}
+{% for number, challenge in round.asked.items() %}
+- **{{ number }}** ({{ challenge.severity }}) in `{{ challenge.file }}` at "{{ challenge.quote | cell }}": {{ challenge.challenge }} If the author is wrong: {{ challenge.consequence }}
+{% for answer in round.answers if answer.id == number %}
+  - **{{ answer.decision | capitalize }}:** {{ answer.text }}{{ " Proof in `" ~ answer.file ~ "`: \"" ~ (answer.quote | cell) ~ "\"" if answer.quote else "" }}
+{% else %}
+  - Not answered yet.
+{% endfor %}
+{% else %}
+- No challenges.
+{% endfor %}
+{% if round.dropped %}
+
+_{{ round.dropped | length }} challenge(s) removed: the file or quote they point at does not exist._
+{% endif %}
+{% endmacro %}

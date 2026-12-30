@@ -17,7 +17,6 @@ from agent_dev.stages.checks import run_acceptance, run_checks
 from agent_dev.stages.qa.contract import Evidence, QaReport
 from agent_dev.stages.story.contract import Story
 from agent_dev.target.commands import CaseResult, app_server, free_port
-from agent_dev.target.workspace import drop_noise
 
 
 def mentions(test_name: str, criterion: str) -> bool:
@@ -53,13 +52,16 @@ class QaStage(Stage):
         globs = ", ".join(f"`{glob}`" for glob in ctx.profile.acceptance_tests)
         return "\n\n".join(
             [
-                feature_brief(ctx.run),
+                feature_brief(ctx),
                 f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`.",
                 f"Write acceptance tests under {globs}. Save screenshots under "
                 f"`{spec}/screenshots/`.",
                 feature_diff(ctx),
             ]
         )
+
+    def wants_challenge(self, output: QaReport) -> bool:
+        return output.verdict == "ok"  # bugs go to the Developer at once
 
     @contextmanager
     def environment(self, ctx: StageContext) -> Iterator[str]:
@@ -84,7 +86,7 @@ class QaStage(Stage):
         run_checks(ctx, gate, ("lint", "build"))
 
         check, cases = run_acceptance(ctx)
-        drop_noise(ctx.clone, keep=changes, since=ctx.run.checkpoint)
+        ctx.clean_up_after_checks(changes, self.document)
         evidence = _collect(ctx, wanted, cases, output)
         ctx.store.save_output(ctx.run.id, "evidence-qa", gate.iteration, evidence)
 

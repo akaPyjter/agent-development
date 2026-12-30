@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from agent_dev.core.models import Option, Question, Run, Status, Step
+from agent_dev.core.models import AnswerField, Option, Question, Run, Status, Step
 
 STAGE_OF_STEP = {
     Step.ANALYSIS: "analysis",
@@ -25,6 +25,7 @@ class Outcome:
 
     result: str
     detail: str = ""
+    fields: tuple[AnswerField, ...] = ()  # what you are asked, one answer each
 
 
 @dataclass
@@ -45,6 +46,76 @@ class Move:
 
 
 ABANDON = Option(action="abandon", label="Abandon the run", style="danger")
+BUILD_ANYWAY = (
+    "The user knows your objections and wants it built all the same. That is settled: describe the "
+    "story, with the verdict `go`. An objection that remains is `minor` and says that the user "
+    "accepts it."
+)
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What full auto answers in your place."""
+
+    action: str
+    label: str = ""  # for the documents, when the option does not say it
+    tell: str = ""  # what the agent is told: an instruction of this program, not a word of yours
+    times: int | None = None  # in one run. None: as often as the question comes up
+
+
+BUILD_WHAT_IS_MISSING = (
+    "The run is on full auto, so nobody can weigh your objections. The user asked for this and "
+    "wants it built. Describe the story that does what was asked, in its smallest useful form, "
+    "with the verdict `go`. An objection that remains is `minor`. Stay with `reject` only when the "
+    "application does all of it already, and do not look for something else to build then."
+)
+DECIDE_YOURSELF = (
+    "The run is on full auto, so nobody can answer. Decide it yourself: take the simplest way that "
+    "fits the story and the design, and say in your report what you chose and why."
+)
+
+# For every kind of question, the first reply that it offers and that is not used up. Replies that
+# lead back are counted: a run must not go round in circles at your expense. When none is left, the
+# question is yours.
+FULL_AUTO: dict[str, tuple[Reply, ...]] = {
+    "dirty": (Reply("continue"),),
+    "baseline": (Reply("skip_checks"),),
+    "questions": (Reply("answer", "Take the recommended answers"),),
+    "analysis": (
+        Reply("first_part"),
+        Reply(
+            "override",
+            "Build it anyway, unless it is there already",
+            BUILD_WHAT_IS_MISSING,
+            times=1,
+        ),
+    ),
+    "approval": (Reply("approve"),),
+    "design_change": (Reply("back_to_po", times=1), Reply("continue")),
+    "blocked": (Reply("answer", "Let the role decide", DECIDE_YOURSELF, times=2),),
+    "gate": (Reply("retry", times=2),),
+    "rounds": (Reply("accept_anyway"),),
+    "final_checks": (Reply("send_back", times=2),),
+    "calls": (Reply("allow_more", times=1),),
+    "acceptance": (Reply("accept"),),
+    "handover": (Reply("accept"),),
+}
+
+
+def automatic_reply(run: Run) -> Reply | None:
+    """What a run on full auto answers by itself. None: it waits for you."""
+    question = run.question
+    if question is None or not run.full_auto:
+        return None
+    if run.step == Step.START and question.kind == "gate":
+        return None  # only you can repair your repository
+    offered = {option.action for option in question.options}
+    given = [(d.kind, d.action) for d in run.decisions if d.auto]
+    for reply in FULL_AUTO.get(question.kind, ()):
+        left = reply.times is None or given.count((question.kind, reply.action)) < reply.times
+        if left and reply.action in offered:
+            return reply
+    return None
 
 
 def _ask(
@@ -53,9 +124,16 @@ def _ask(
     title: str,
     options: list[Option],
     message: str = "",
+    fields: tuple[AnswerField, ...] = (),
     **move: object,
 ) -> Move:
-    question = Question(kind=kind, title=title, message=message, options=[*options, ABANDON])
+    question = Question(
+        kind=kind,
+        title=title,
+        message=message,
+        options=[*options, ABANDON],
+        fields=list(fields),
+    )
     return Move(step, Status.WAITING, question, **move)
 
 
@@ -70,9 +148,17 @@ def calls_limit_reached(run: Run, extra_calls: int) -> Move:
 
 def after_step(run: Run, outcome: Outcome) -> Move:
     result, detail = outcome.result, outcome.detail
+    open_bugs = ""
+    if run.bugs_accepted:
+        open_bugs = "QA still finds bugs: see the open points in 06-delivery.md."
 
     if result == "not_available":
-        return Move(run.step, Status.STOPPED, message=detail)
+        if not any(run.iterations.get(stage) for stage in STAGE_OF_STEP.values()):
+            return Move(run.step, Status.STOPPED, message=detail)
+        branch = Option(
+            action="accept", label="Create a branch with what is ready", style="primary"
+        )
+        return _ask(run.step, "handover", "Real agents go no further yet", [branch], detail)
     if result == "gate_failed":
         retry = Option(action="retry", label="Try again", text="optional", style="primary")
         title = "The result did not pass the gate"
@@ -107,19 +193,53 @@ def after_step(run: Run, outcome: Outcome) -> Move:
             )
         case Step.ANALYSIS, "go":
             return Move(Step.STORY)
-        case Step.ANALYSIS, "needs_input":
+        case Step.ANALYSIS, "next_pass":
+            return Move(Step.ANALYSIS)
+        case Step.ANALYSIS, "questions":
+            count = len(outcome.fields)
             return _ask(
                 Step.ANALYSIS,
-                "analysis",
-                "The Analyst has objections",
+                "questions",
+                f"The Analyst has {count} question{'s' if count > 1 else ''}",
                 [
                     Option(
                         action="answer",
-                        label="Answer and analyse again",
+                        label="Send the answers",
+                        text="optional",
+                        style="primary",
+                    )
+                ],
+                detail,
+                outcome.fields,
+            )
+        case Step.ANALYSIS, "reject":
+            return _ask(
+                Step.ANALYSIS,
+                "analysis",
+                "The Analyst advises against building this",
+                [
+                    Option(
+                        action="answer",
+                        label="Explain and analyse again",
                         text="required",
                         style="primary",
                     ),
-                    Option(action="override", label="Continue anyway"),
+                    Option(action="override", label="Build it anyway"),
+                ],
+                detail,
+            )
+        case Step.ANALYSIS, "too_big":
+            return _ask(
+                Step.ANALYSIS,
+                "analysis",
+                "The Analyst sees more than one story",
+                [
+                    Option(action="first_part", label="Build the first part now", style="primary"),
+                    Option(
+                        action="answer",
+                        label="Change the request and analyse again",
+                        text="required",
+                    ),
                 ],
                 detail,
             )
@@ -133,6 +253,7 @@ def after_step(run: Run, outcome: Outcome) -> Move:
                     Option(action="approve", label=f"Approve version {version}", style="primary"),
                     Option(action="changes", label="Send back with comments", text="required"),
                 ],
+                detail,
             )
         case Step.TECH_DESIGN, "ready":
             return Move(Step.DEVELOPMENT)
@@ -184,9 +305,7 @@ def after_step(run: Run, outcome: Outcome) -> Move:
                     Option(action="accept", label="Accept and create the branch", style="primary"),
                     Option(action="send_back", label="Send back with comments", text="required"),
                 ],
-                "QA still finds bugs: see the open points in 06-delivery.md."
-                if run.bugs_accepted
-                else "",
+                open_bugs,
             )
         case Step.DELIVERY, "checks_failed":
             send_back = Option(
@@ -204,9 +323,8 @@ def after_step(run: Run, outcome: Outcome) -> Move:
                 feedback={"development": detail},
             )
         case Step.DONE, "delivered":
-            return Move(
-                Step.DONE, Status.DONE, message=f"Branch {detail} is now in your repository."
-            )
+            message = f"Branch {detail} is now in your repository. {open_bugs}".strip()
+            return Move(Step.DONE, Status.DONE, message=message)
     raise ValueError(f"No transition from step {run.step} with result {result!r}")
 
 
@@ -224,9 +342,13 @@ def after_decision(run: Run, action: str, text: str, max_rounds: int, max_calls:
             return Move(Step.START)
         case "baseline", "skip_checks":
             return Move(Step.START, skip_failing=True)
+        case "questions", "answer":
+            return Move(Step.ANALYSIS)  # the next pass reads the answers in the document
         case "analysis", "answer":
             return Move(Step.ANALYSIS, feedback={"analysis": text})
         case "analysis", "override":
+            return Move(Step.ANALYSIS, feedback={"analysis": text or BUILD_ANYWAY})
+        case "analysis", "first_part":
             return Move(Step.STORY)
         case "approval", "approve":
             return Move(Step.TECH_DESIGN, approve_story=True)
@@ -251,7 +373,7 @@ def after_decision(run: Run, action: str, text: str, max_rounds: int, max_calls:
             return Move(Step.DEVELOPMENT, new_round=True, feedback={"development": problem})
         case "calls", "allow_more":
             return Move(run.step, extra_calls=max_calls)
-        case "acceptance", "accept":
+        case (("acceptance" | "handover"), "accept"):
             return Move(Step.DONE, accept=True)
         case "acceptance", "send_back":
             sent_back = f"The user sent the result back: {text}"

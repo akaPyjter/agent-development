@@ -6,6 +6,7 @@
 <p class="meta">
   Run {{ run.id }} · <span class="path">{{ run.repo }}</span> · branch <code>{{ run.delivered_branch or run.branch }}</code>
   · {{ "simulated: " ~ run.scenario if run.scenario else "real agents" }}
+  {% if run.full_auto %}· <strong data-testid="full-auto">full auto</strong>{% endif %}
   · round {{ run.round }} · agent calls {{ run.agent_calls }}/{{ run.call_limit }}
   {% if run.history_dir %}
   · history <code class="path" data-testid="history-dir">{{ history_root }}/{{ run.history_dir }}</code>
@@ -28,14 +29,14 @@
 {% if busy %}
 <p class="notice" data-testid="working">Working: {{ events[0].message if events else "starting" }}</p>
 {% elif sent and not stalled %}
-<p class="notice">Your decision was sent. The worker is picking it up.</p>
+<p class="notice">The decision is made. The worker is picking it up.</p>
 {% elif resuming %}
 <p class="notice">Starting the worker again.</p>
 {% elif read_only and run.status not in ("done", "abandoned", "stopped") %}
 <p class="notice warning">Read from the repository's history. This run is not in progress on this computer, so nothing can be done with it here.</p>
 {% elif run.status == "paused" %}
 <div class="notice warning">
-  <p>{{ run.message }}. Nothing is lost: the step starts again from its beginning.</p>
+  <p>{{ run.message }}. Nothing is lost: the run goes on with the call that did not finish.</p>
   <form method="post" action="/runs/{{ run.id }}/resume"><button class="primary" data-testid="resume">Resume</button></form>
 </div>
 {% elif run.status == "failed" %}
@@ -67,11 +68,27 @@
 {% elif not read_only and run.question and not sent %}
 <section class="question" data-testid="question">
   <h2>{{ run.question.title }}</h2>
+  {% if run.full_auto %}<p class="hint">Full auto gets no further here, so this one is up to you.</p>{% endif %}
   {% if run.question.message %}<pre>{{ run.question.message }}</pre>{% endif %}
   <form method="post" action="/runs/{{ run.id }}/decisions" class="stack">
     <input type="hidden" name="question_id" value="{{ run.question.id }}">
+    {% for field in run.question.fields %}
+    <fieldset data-testid="field-{{ field.id }}">
+      <legend>{{ field.id }}. {{ field.text }}</legend>
+      {% if field.why %}<p class="hint">{{ field.why }}</p>{% endif %}
+      {% for option in field.options %}
+      <label class="choice">
+        <input type="radio" name="answer-{{ field.id }}" value="{{ option }}" {{ "checked" if option == field.default }} data-testid="answer-{{ field.id }}-{{ loop.index }}">
+        <span>{{ option }}{% if option == field.default %} <span class="hint">(recommended)</span>{% endif %}</span>
+      </label>
+      {% endfor %}
+      <label class="own">Or in your own words
+        <textarea name="own-{{ field.id }}" rows="2" data-testid="own-{{ field.id }}"></textarea>
+      </label>
+    </fieldset>
+    {% endfor %}
     {% if run.question.options | rejectattr("text", "equalto", "none") | list %}
-    <label>Comment
+    <label>{{ "Anything else" if run.question.fields else "Comment" }}
       {# the browser asks for a comment; buttons that need none skip that check #}
       <textarea name="text" rows="4" data-testid="comment"
         {{ "required" if run.question.options | selectattr("text", "equalto", "required") | list }}></textarea>
@@ -105,10 +122,10 @@
 {% endif %}
 
 {% if decisions %}
-<h2>Your decisions</h2>
+<h2>Decisions</h2>
 <ul class="events" data-testid="decisions">
   {% for decision in decisions %}
-  <li><time>{{ decision.at | stamp }}</time> {{ decision.label }}{% if decision.text %}: {{ decision.text }}{% endif %}</li>
+  <li><time>{{ decision.at | stamp }}</time> {{ decision.label }} ({{ "full auto" if decision.auto else "you" }}){% if decision.text %}: {{ decision.text }}{% endif %}</li>
   {% endfor %}
 </ul>
 {% endif %}
@@ -151,14 +168,20 @@
 {% if calls %}
 <details>
   <summary>Agent calls ({{ calls | length }})</summary>
-  <table>
-    <thead><tr><th>Role</th><th>Stage</th><th>Model</th><th>Effort</th><th>Tokens in/out</th><th>Seconds</th></tr></thead>
+  <table data-testid="calls">
+    <thead><tr><th>Role</th><th>Task</th><th>Model</th><th>Effort</th><th>Tokens in/out</th><th>API price</th><th>Seconds</th></tr></thead>
     <tbody>
     {% for call in calls %}
-      <tr><td>{{ call.role }}</td><td>{{ call.stage }}</td><td>{{ call.model }}</td><td>{{ call.effort }}</td><td>{{ call.tokens_in }}/{{ call.tokens_out }}</td><td>{{ call.seconds }}</td></tr>
+      <tr>
+        <td>{{ call.role }}</td><td>{{ call.task or call.stage }}</td>
+        <td>{{ call.model }}{% if call.answered_by %} (answered by {{ call.answered_by }}){% endif %}</td>
+        <td>{{ call.effort }}</td><td>{{ call.tokens_in }}/{{ call.tokens_out }}</td>
+        <td>{{ "$%.2f" | format(call.cost_usd) if call.cost_usd else "-" }}</td><td>{{ call.seconds }}</td>
+      </tr>
     {% endfor %}
     </tbody>
   </table>
+  <p class="hint">The API price is what a call costs with an API key. A claude.ai plan counts it against its limits instead.</p>
 </details>
 {% endif %}
 

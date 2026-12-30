@@ -1,0 +1,12 @@
+{
+  "verdict": "reject",
+  "summary": "The list cannot get long today: the tasks live in memory, and every restart brings back the three examples. A filter would solve a problem that this application cannot have yet. Storing the tasks has to come first.",
+  "objections": [
+    {
+      "severity": "major",
+      "text": "Tasks are lost with every restart, so nobody can collect enough of them to need a filter.",
+      "suggestion": "Store the tasks first, then look at the filter again."
+    }
+  ],
+  "simpler_alternative": "List the finished tasks below the open ones. That keeps them out of the way without anything to choose."
+}

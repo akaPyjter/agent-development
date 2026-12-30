@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import subprocess
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -151,6 +152,22 @@ def reset_to(clone_dir: Path, commit: str) -> None:
     git(clone_dir, "clean", "--quiet", "-fd")
 
 
+def snapshot(clone_dir: Path) -> str:
+    """The clone's files as they are now, kept as a commit that is on no branch."""
+    _guard(clone_dir)
+    _add_all(clone_dir)
+    tree = git(clone_dir, "write-tree").stdout.strip()
+    command = ("commit-tree", tree, "-p", "HEAD", "-m", "agent-dev: snapshot")
+    return git(clone_dir, *command).stdout.strip()
+
+
+def restore(clone_dir: Path, commit: str, saved: str | None) -> None:
+    """The files of a snapshot, as uncommitted changes on top of `commit`."""
+    reset_to(clone_dir, saved or commit)
+    if saved:
+        git(clone_dir, "reset", "--quiet", "--mixed", commit)
+
+
 def changed_files(clone_dir: Path, since: str) -> dict[str, str]:
     """Path to status (A, M or D) for everything that differs from `since`, untracked included."""
     changes = {}
@@ -167,10 +184,10 @@ def _add_all(clone_dir: Path, *options: str) -> None:
     git(clone_dir, "add", "--all", *options, "--", ".", NOT_HISTORY)
 
 
-def diff(clone_dir: Path, since: str, exclude: str = "") -> str:
+def diff(clone_dir: Path, since: str, exclude: list[str]) -> str:
     _add_all(clone_dir, "--intent-to-add")
-    paths = ["--", ".", f":(exclude){exclude}"] if exclude else []
-    return git(clone_dir, "diff", since, *paths).stdout
+    left_out = [f":(exclude){path}" for path in exclude]
+    return git(clone_dir, "diff", since, "--", ".", *left_out).stdout
 
 
 def write_patch(clone_dir: Path, since: str, exclude: str, target: Path) -> None:
@@ -190,7 +207,7 @@ def write_patch(clone_dir: Path, since: str, exclude: str, target: Path) -> None
     )
 
 
-def drop_noise(clone_dir: Path, keep: dict[str, str], since: str) -> None:
+def drop_noise(clone_dir: Path, keep: Collection[str], since: str) -> None:
     """Undo files that checks created or touched after the agent's turn."""
     _guard(clone_dir)
     for path, status in changed_files(clone_dir, since).items():

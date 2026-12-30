@@ -1,8 +1,10 @@
 import re
 
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import GateResult
+from agent_dev.core.models import Challenges, GateResult
+from agent_dev.stages.analysis.contract import AnalysisPass
 from agent_dev.stages.base import Stage, StageContext, check_allowed_files, feature_brief
+from agent_dev.stages.challenges import disagreements
 from agent_dev.stages.story.contract import Story
 
 
@@ -16,7 +18,7 @@ class StoryStage(Stage):
 
     def task(self, ctx: StageContext) -> str:
         spec = ctx.run.spec_dir
-        parts = [feature_brief(ctx.run), f"The Analyst's assessment is in `{spec}/01-analysis.md`."]
+        parts = [feature_brief(ctx), f"The Analyst's assessment is in `{spec}/01-analysis.md`."]
         if ctx.run.iterations.get(self.key):
             parts.append(f"Your previous version is in `{spec}/{self.document}`.")
         parts.append(f"Write the mockups into `{spec}/mockups/`.")
@@ -33,6 +35,7 @@ class StoryStage(Stage):
         ]
         gate.add("every criterion is Given/When/Then", not incomplete, ", ".join(incomplete))
         gate.add("says what is out of scope", bool(output.out_of_scope))
+        _check_rules(ctx, gate, output)
 
         without = [e.name for e in output.ui_elements if e.mockup not in output.mockups]
         gate.add("every UI element has a mockup", not without, ", ".join(without))
@@ -46,4 +49,18 @@ class StoryStage(Stage):
         check_allowed_files(ctx, gate, "product_owner", ctx.changes(self.document))
 
     def outcome(self, ctx: StageContext, output: Story, gate: GateResult) -> Outcome:
-        return Outcome("done")
+        challenges = ctx.output(f"challenge-{self.key}", gate.iteration, Challenges)
+        open_points = disagreements(challenges)
+        intro = ["The Analyst and the Product Owner disagree here:"] if open_points else []
+        return Outcome("done", "\n".join([*intro, *open_points]))
+
+
+def _check_rules(ctx: StageContext, gate: GateResult, story: Story) -> None:
+    """Nothing the Analyst found out may get lost: rule -> criterion -> step -> test."""
+    wanted = {rule.id for rule in ctx.latest("analysis", AnalysisPass).analysis.story.rules}
+    covered = {rule for criterion in story.criteria for rule in criterion.rules}
+    left_out = {item.rule for item in story.left_out if item.reason.strip()}
+    missing = sorted(wanted - covered - left_out)
+    gate.add("every rule of the analysis has a criterion", not missing, ", ".join(missing))
+    unknown = sorted((covered | left_out) - wanted)
+    gate.add("no unknown rules", not unknown, ", ".join(unknown))

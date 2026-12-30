@@ -1,11 +1,12 @@
 {% from "_gate.md.j2" import gate_table %}
 {% from "_review.md.j2" import review_list %}
 {% from "_decisions.md.j2" import decision_list %}
+{% from "_challenges.md.j2" import challenge_list %}
 {% set story = last.output %}
 # Story: {{ story.title }}
 
 - **Version:** {{ last.number }}
-- **Status:** {{ "Approved by you on " ~ (run.approved_at | stamp) if run.approved_story == last.number else "Draft, waiting for your approval" }}
+- **Status:** {{ "Approved by " ~ ("full auto" if run.full_auto else "you") ~ " on " ~ (run.approved_at | stamp) if run.approved_story == last.number else "Draft, waiting for your approval" }}
 - **Feature:** {{ run.feature }}
 
 {{ story.user_story }}
@@ -26,10 +27,14 @@
 
 ## Acceptance criteria
 
-| ID | Given | When | Then |
-|---|---|---|---|
+| ID | Given | When | Then | Rules |
+|---|---|---|---|---|
 {% for criterion in story.criteria %}
-| {{ criterion.id }} | {{ criterion.given | cell }} | {{ criterion.when | cell }} | {{ criterion.then | cell }} |
+| {{ criterion.id }} | {{ criterion.given | cell }} | {{ criterion.when | cell }} | {{ criterion.then | cell }} | {{ criterion.rules | join(", ") }} |
+{% endfor %}
+
+{% for item in story.left_out %}
+- **{{ item.rule }}** of the analysis is left out: {{ item.reason }}
 {% endfor %}
 
 {% if story.edge_cases %}
@@ -60,6 +65,12 @@
 {% endfor %}
 
 {% endif %}
+{% if last.challenges %}
+## Challenges from the Analyst
+
+{{ challenge_list(last.challenges) }}
+
+{% endif %}
 {% if last.review %}
 ## Reviewer findings
 
@@ -68,7 +79,7 @@
 {% endif %}
 {% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
 {% if decisions %}
-## Your decisions
+## Decisions
 
 {{ decision_list(decisions) }}
 

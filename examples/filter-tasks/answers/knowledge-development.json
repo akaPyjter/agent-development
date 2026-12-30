@@ -1,0 +1,22 @@
+{
+  "changes": [
+    {
+      "action": "add",
+      "section": "rules",
+      "text": "The chosen filter is part of the page address and stored nowhere else. An unknown or missing value means all tasks.",
+      "source": "code",
+      "file": "todos.py",
+      "quote": "An unknown status means all tasks.",
+      "why": "A new page or link that leaves the filter out sends the user back to the whole list."
+    },
+    {
+      "action": "add",
+      "section": "pitfalls",
+      "text": "Every form that changes a task has to send the chosen filter along, or the user loses it.",
+      "source": "code",
+      "file": "app.py",
+      "quote": "<input type=\"hidden\" name=\"status\" value=\"{status}\">",
+      "why": "Nothing fails when a new action forgets it, the page only jumps back to all tasks."
+    }
+  ]
+}

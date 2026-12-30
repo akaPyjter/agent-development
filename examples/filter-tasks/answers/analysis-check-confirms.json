@@ -1,0 +1,15 @@
+{
+  "base": "analysis-check.json",
+  "replace": {
+    "The facts hold: one function builds the list and nothing filters it.": "The first check is right about the example of R-3. The facts hold."
+  },
+  "add": {
+    "rulings": [
+      {
+        "correction": "2.1",
+        "ruling": "confirmed",
+        "reason": "The request asks for \"only the open ones\", and marking leads back to a page that is built again from the tasks."
+      }
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 {% from "_gate.md.j2" import gate_table %}
 {% from "_review.md.j2" import review_list %}
 {% from "_decisions.md.j2" import decision_list %}
+{% from "_challenges.md.j2" import challenge_list %}
 {% set design = last.output %}
 # Technical design: {{ run.feature }}
 
@@ -58,6 +59,12 @@
 {% endfor %}
 
 {% endif %}
+{% if last.challenges %}
+## Challenges from the Analyst
+
+{{ challenge_list(last.challenges) }}
+
+{% endif %}
 {% if last.review %}
 ## Reviewer findings
 
@@ -66,7 +73,7 @@
 {% endif %}
 {% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
 {% if decisions %}
-## Your decisions
+## Decisions
 
 {{ decision_list(decisions) }}
 

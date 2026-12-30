@@ -7,26 +7,39 @@ import time
 import traceback
 from pathlib import Path
 
+from pydantic import BaseModel
+
+from agent_dev.agents.claude import ClaudeRunner
 from agent_dev.agents.roles import ROLES
-from agent_dev.agents.runner import AgentRequest, AgentResult
+from agent_dev.agents.runner import AgentRequest, AgentResult, AgentRunner, Part
 from agent_dev.agents.simulated import SimulatedRunner
 from agent_dev.config import load_settings
-from agent_dev.core.errors import CallLimitReached, EnvironmentFailure, PlanLimitReached
+from agent_dev.core.errors import (
+    CallLimitReached,
+    EnvironmentFailure,
+    PlanLimitReached,
+    SessionLost,
+)
 from agent_dev.core.flow import (
     STAGE_OF_STEP,
     Move,
     Outcome,
+    Reply,
     after_decision,
     after_step,
+    automatic_reply,
     calls_limit_reached,
 )
 from agent_dev.core.models import (
     FINAL_STATUSES,
     CallRecord,
+    Challenges,
     Check,
     Decision,
     DecisionRecord,
     GateResult,
+    Phase,
+    Progress,
     Review,
     Run,
     Status,
@@ -36,28 +49,41 @@ from agent_dev.core.models import (
 from agent_dev.core.preflight import BASELINE_CHECKS, run_preflight, slugify
 from agent_dev.core.store import Store
 from agent_dev.paths import EXAMPLES_DIR
-from agent_dev.stages import STAGES
+from agent_dev.stages import STAGES, challenges
 from agent_dev.stages.base import Stage, StageContext, check_findings
-from agent_dev.target import history
+from agent_dev.target import history, knowledge
+from agent_dev.target.knowledge import KnowledgeUpdate
 from agent_dev.target.profile import load_profile
 from agent_dev.target.workspace import (
+    changed_files,
     commit_all,
     fetch_branch,
     free_branch,
     head,
     remove_clone,
     reset_to,
+    restore,
+    snapshot,
 )
 
 # Questions asked after a step finished cleanly: the answer is added to that stage's document.
-RECORDED_IN_DOCUMENT = ("analysis", "approval", "design_change", "rounds", "acceptance")
+RECORDED_IN_DOCUMENT = (
+    "questions",
+    "analysis",
+    "approval",
+    "design_change",
+    "rounds",
+    "acceptance",
+)
 
 
 def open_store() -> Store:
     return Store(load_settings().workspace_dir)
 
 
-def new_run(repo: str, feature: str, description: str, scenario: str | None) -> Run:
+def new_run(
+    repo: str, feature: str, description: str, scenario: str | None, full_auto: bool = False
+) -> Run:
     settings = load_settings()
     store = Store(settings.workspace_dir)
     root = Path(repo)
@@ -67,6 +93,7 @@ def new_run(repo: str, feature: str, description: str, scenario: str | None) -> 
         feature=feature,
         description=description,
         scenario=scenario,
+        full_auto=full_auto,
         branch=f"feature/{slugify(feature)}",
         call_limit=settings.max_agent_calls,
         round_limit=settings.max_dev_qa_rounds,
@@ -74,7 +101,7 @@ def new_run(repo: str, feature: str, description: str, scenario: str | None) -> 
     run.history_dir = history.folder_name(root, run.created_at, slugify(feature), taken)
     store.save(run)
     store.remember_repo(root)
-    store.event(run.id, "Run created")
+    store.event(run.id, "Run created, on full auto" if full_auto else "Run created")
     return run
 
 
@@ -118,13 +145,18 @@ class Pipeline:
             self.store.save(self.run)
             self.event(f"Resumed at step {self.run.step}")
         elif self.run.status == Status.RUNNING and self.run.checkpoint:
-            self.event("The last worker stopped in the middle of a step; repeating it")
+            self.event("The last worker stopped in the middle of a step; going on from there")
 
         while self.run.status not in FINAL_STATUSES:
             if self.run.status == Status.WAITING:
-                if (decision := self.store.next_decision(self.run)) is None:
+                if decision := self.store.next_decision(self.run):
+                    self.decide(decision)
+                elif reply := automatic_reply(self.run):
+                    question = self.run.question.id
+                    instead = Decision(question_id=question, action=reply.action, text=reply.tell)
+                    self.decide(instead, reply)
+                else:
                     return
-                self.decide(decision)
                 continue
             try:
                 self.step()
@@ -190,10 +222,17 @@ class Pipeline:
         self.event(f"Step {self.run.step}: {outcome.result}")
         self.apply(after_step(self.run, outcome))
 
-    def decide(self, decision: Decision) -> None:
+    def decide(self, decision: Decision, auto: Reply | None = None) -> None:
+        """Go on with your decision, or with what full auto replies in your place."""
         run, question = self.run, self.run.question
         stage_key = _stage_of(run.step)
-        label = next(o.label for o in question.options if o.action == decision.action)
+        option = next(o for o in question.options if o.action == decision.action)
+        label = (auto and auto.label) or option.label
+        answers = {
+            field.id: decision.answers.get(field.id, "").strip() or field.default
+            for field in question.fields
+            if decision.action != "abandon"
+        }
         run.decisions.append(
             DecisionRecord(
                 stage=stage_key,
@@ -201,10 +240,12 @@ class Pipeline:
                 kind=question.kind,
                 action=decision.action,
                 label=label,
-                text=decision.text,
+                text="" if auto else decision.text,
+                answers=answers,
+                auto=auto is not None,
             )
         )
-        self.event(f"You chose: {label}")
+        self.event(f"Full auto: {label} ({question.title})" if auto else f"You chose: {label}")
         settings = load_settings()
         move = after_decision(
             run,
@@ -217,7 +258,8 @@ class Pipeline:
         if question.kind in RECORDED_IN_DOCUMENT and decision.action not in ("abandon", "accept"):
             ctx = StageContext(run, self.store, load_profile(self.clone))
             STAGES[stage_key].write(ctx, run.iterations[stage_key])
-            commit_all(self.clone, f"agent-dev: your decision on {stage_key} (run {run.id})")
+            whose = "full auto" if auto else "your"
+            commit_all(self.clone, f"agent-dev: {whose} decision on {stage_key} (run {run.id})")
 
     def apply(self, move: Move) -> None:
         run = self.run
@@ -242,66 +284,246 @@ class Pipeline:
         if move.accept:
             run.accepted_at = now()
         self.store.save(run)
-        if run.status == Status.WAITING:
+        if run.status == Status.WAITING and not automatic_reply(run):
             self.event(f"Waiting for you: {run.question.title}")
 
     # --- agent stages ---
 
     def run_stage(self, stage: Stage) -> Outcome:
+        """One turn of a stage, phase by phase.
+
+        A phase makes at most one agent call. After it the run is saved with a snapshot of the
+        clone, so a pause or a crash repeats one phase and never a call that was finished.
+        """
         run = self.run
         if stage.role and not run.scenario and not ROLES[stage.role].real:
             return Outcome(
                 "not_available",
                 f"The {ROLES[stage.role].title} is not connected to Claude yet (docs/plan.md). "
-                "The start checks passed. Pick a simulation scenario to see the whole pipeline.",
+                "Pick a simulation scenario to see the whole pipeline.",
             )
-        if run.checkpoint:  # the step is repeated: drop what the earlier attempt left behind
-            reset_to(self.clone, run.checkpoint)
-        run.checkpoint = head(self.clone)
-        self.store.save(run)
+        iteration = run.iterations.get(stage.key, 0) + 1
+        if run.progress:
+            restore(self.clone, run.checkpoint, run.progress.snapshot)
+        else:
+            if run.checkpoint:  # the gate turned the last try down for good: start again
+                reset_to(self.clone, run.checkpoint)
+                self.store.drop_outputs(run.id, stage.key, iteration)
+            run.checkpoint = head(self.clone)
+            run.progress = Progress(phase=Phase.WORK if stage.role else Phase.GATE)
+            self.store.save(run)
 
         ctx = StageContext(run, self.store, load_profile(self.clone))
-        iteration = run.iterations.get(stage.key, 0) + 1
-        fixes = load_settings().max_gate_fixes
-        attempt, session, rejected = 1, None, ""
-        while True:
-            output = None
-            if stage.role:
-                with stage.environment(ctx) as extra:
-                    feedback = run.feedback.get(stage.key, "")
-                    note = f"# Feedback for this turn\n\n{feedback}" if feedback else ""
-                    task = "\n\n".join(filter(None, [stage.task(ctx), extra, note, rejected]))
-                    result = self.call(
-                        stage.role,
-                        stage,
-                        iteration,
-                        attempt,
-                        stage.prompt(),
-                        task,
-                        stage.output_model,
-                        feedback=feedback,
-                        resume=session,
-                    )
-                output, session = result.output, result.session_id
-                self.store.save_output(run.id, stage.key, iteration, output)
-
-            gate = GateResult(
-                gate=stage.gate_id, stage=stage.key, iteration=iteration, attempt=attempt
-            )
-            stage.gate(ctx, output, gate)
-            run.gates.append(gate)
-            if gate.passed and stage.reviewer and (output is None or stage.wants_review(output)):
-                self.review(ctx, stage, iteration, gate)
+        phases = {
+            Phase.WORK: self.work,
+            Phase.GATE: self.gate,
+            Phase.CHALLENGE: self.challenge,
+            Phase.REVIEW: self.review,
+            Phase.KNOWLEDGE: self.update_knowledge,
+        }
+        while run.progress.phase != Phase.FINISH:
+            following = phases[run.progress.phase](ctx, stage, iteration)
+            saved = snapshot(self.clone)
+            run.progress.phase, run.progress.snapshot = following, saved
             self.store.save(run)
-            for check in gate.failures:
-                self.event(f"Gate {gate.gate} failed: {check.name}")
-            if gate.passed or not stage.role or attempt > fixes:
-                break
-            attempt += 1
-            failures = "\n".join(f"- {c.name}: {c.detail}" for c in gate.failures)
-            rejected = f"# Your previous answer did not pass the gate\n\n{failures}"
+        return self.finish(ctx, stage, iteration)
 
+    def result(self, stage: Stage, iteration: int) -> BaseModel | None:
+        if not stage.output_model:
+            return None
+        return self.store.load_output(self.run.id, stage.key, iteration, stage.output_model)
+
+    def work(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        """The author does its job, or reacts to what the gate or the Analyst said."""
+        run, progress = self.run, self.run.progress
+        job = stage.assignment(ctx)
+        before = self.result(stage, iteration)
+        feedback = run.feedback.get(stage.key, "")
+        with stage.environment(ctx) as extra:
+
+            def ask(session: str | None) -> AgentResult:
+                about = [f"# Feedback for this turn\n\n{feedback}"] if feedback else []
+                # a session that goes on knows its task already
+                known = [] if session else [stage.task(ctx), *about]
+                return self.call(
+                    stage.role,
+                    stage,
+                    "answer" if progress.answering else "work",
+                    iteration,
+                    system_prompt=job.prompt,
+                    task="\n\n".join(filter(None, [*known, extra, progress.note])),
+                    output_model=(
+                        challenges.reply_model(job.output_model)
+                        if progress.answering
+                        else job.output_model
+                    ),
+                    label=job.label,
+                    model=job.model,
+                    effort=job.effort,
+                    feedback=feedback,
+                    resume=session,
+                )
+
+            try:
+                result = ask(progress.session if progress.note else None)
+            except SessionLost:
+                result = ask(None)
+
+        answer = result.output
+        if progress.answering:
+            answer = self.take_answers(ctx, stage, iteration, answer, before)
+        if answer is not before:
+            kept = stage.collect(ctx, answer, result.model or job.model)
+            self.store.save_output(run.id, stage.key, iteration, kept)
+        progress.session, progress.session_cost = result.session_id, result.cost_usd
+        return Phase.GATE
+
+    def gate(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        run, progress = self.run, self.run.progress
+        gate = GateResult(
+            gate=stage.gate_id, stage=stage.key, iteration=iteration, attempt=progress.attempt
+        )
+        stage.gate(ctx, self.result(stage, iteration), gate)
+        if progress.answering:
+            asked = ctx.output(f"challenge-{stage.key}", iteration, Challenges)
+            challenges.check_answers(ctx.clone, gate, asked)
+        run.gates.append(gate)
+        for check in gate.failures:
+            self.event(f"Gate {gate.gate} failed: {check.name}")
+        if not gate.passed:
+            return self.back_to_author(ctx, stage, gate)
+        progress.answering = False
+        return Phase.CHALLENGE
+
+    def back_to_author(self, ctx: StageContext, stage: Stage, gate: GateResult) -> Phase:
+        """The author gets another try, until its attempts are used up."""
+        progress = self.run.progress
+        if not stage.role or progress.attempt > ctx.settings.max_gate_fixes:
+            return Phase.FINISH
+        progress.attempt += 1
+        failures = "\n".join(f"- {c.name}: {c.detail}" for c in gate.failures)
+        progress.note = f"# Your result did not pass the gate\n\n{failures}"
+        if progress.answering:
+            progress.note += "\n\nCorrect it, and answer every challenge again."
+        return Phase.WORK
+
+    def challenge(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        """The Analyst questions the first good result of a stage, and the author must answer."""
+        progress, role, name = self.run.progress, ROLES["challenger"], f"challenge-{stage.key}"
+        if any(ctx.output(name, number, Challenges) for number in range(1, iteration)):
+            return Phase.REVIEW
+        asked = ctx.output(name, iteration, Challenges)
+        if asked is None:
+            wanted = stage.wants_challenge(self.result(stage, iteration))
+            if not wanted or ctx.settings.mode(role.job) != "on":
+                return Phase.REVIEW
+            stage.write(ctx, iteration)  # the Analyst reads the current document
+            answer = self.call(
+                role.key,
+                stage,
+                "challenge",
+                iteration,
+                system_prompt=challenges.prompt(stage.folder),
+                task=stage.challenge_task(ctx),
+                output_model=challenges.ChallengeList,
+                label=f"challenges the {ROLES[stage.role].title}",
+            ).output
+            asked = challenges.numbered(ctx.clone, answer)
+            self.store.save_output(self.run.id, name, iteration, asked)
+            self.event(f"The Analyst raised {len(asked.asked)} challenge(s) on {stage.key}")
+        if not asked.asked or asked.answers:
+            return Phase.REVIEW
+        progress.answering, progress.attempt = True, 1
+        progress.note = challenges.note_for_author(asked)
+        return Phase.WORK
+
+    def take_answers(
+        self,
+        ctx: StageContext,
+        stage: Stage,
+        iteration: int,
+        reply: BaseModel,
+        before: BaseModel,
+    ) -> BaseModel:
+        """Keep the author's answers. Returns its result: the new one, or the one it stands by."""
+        name = f"challenge-{stage.key}"
+        asked = ctx.output(name, iteration, Challenges)
+        asked.answers = reply.answers
+        new_result = reply.result is not None and reply.result != before
+        new_files = bool(changed_files(self.clone, self.run.progress.snapshot))
+        asked.changed = asked.changed or new_result or new_files
+        self.store.save_output(self.run.id, name, iteration, asked)
+        return reply.result or before
+
+    def review(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        """An independent reviewer reads the result. In `blocking` mode it can send it back."""
+        gate = self.run.latest_gate(stage.key, iteration)
+        output = self.result(stage, iteration)
+        if not stage.reviewer or (stage.role and not stage.wants_review(output)):
+            return Phase.KNOWLEDGE
+        role = ROLES[stage.reviewer]
+        mode = ctx.settings.mode(role.job)
+        if mode == "off" or not (self.run.scenario or role.real):
+            reason = "off in Settings" if mode == "off" else "not connected to Claude yet"
+            gate.checks.append(Check(name="reviewer", status="skipped", detail=reason))
+            return Phase.KNOWLEDGE
+        stage.write(ctx, iteration)  # the reviewer reads the current document
+        result = self.call(
+            role.key,
+            stage,
+            "review",
+            iteration,
+            system_prompt=stage.prompt("review.md"),
+            task=stage.review_task(ctx),
+            output_model=Review,
+        )
+        review = check_findings(ctx.clone, result.output)
+        self.store.save_output(self.run.id, f"review-{stage.key}", iteration, review)
+        high = [f.comment for f in review.findings if f.severity == "high"]
+        if mode == "blocking" and high:
+            detail = "; ".join(high)
+            gate.checks.append(Check(name="reviewer (blocking)", status="fail", detail=detail))
+            self.event(f"Gate {gate.gate} failed: reviewer (blocking)")
+            return self.back_to_author(ctx, stage, gate)
+        detail = f"{len(review.findings)} finding(s), {len(review.dropped)} removed"
+        gate.checks.append(Check(name=f"reviewer ({mode})", status="pass", detail=detail))
+        return Phase.KNOWLEDGE
+
+    def update_knowledge(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        """KNOWLEDGE_BASE.md: an agent proposes the changes, and only code writes them."""
+        run, role = self.run, ROLES["knowledge"]
+        output = self.result(stage, iteration)
+        changes = stage.knowledge_changes(output)
+        if task := stage.knowledge_task(ctx, output):
+            changes = self.call(
+                role.key,
+                stage,
+                "knowledge",
+                iteration,
+                system_prompt=stage.prompt("knowledge.md"),
+                task=task,
+                output_model=KnowledgeUpdate,
+                label="keeps the knowledge base",
+            ).output.changes
+        if changes:
+            said = [run.description]
+            for decision in run.decisions:
+                if not decision.auto:  # what full auto chose, nobody has said
+                    said += [decision.text, *decision.answers.values()]
+            report = knowledge.update(ctx.clone, changes, "\n".join(said))
+            self.store.save_output(run.id, f"knowledge-{stage.key}", iteration, report)
+            self.event(
+                f"{knowledge.FILE_NAME}: {len(report.applied)} change(s), "
+                f"{len(report.refused)} left out"
+            )
+        return Phase.FINISH
+
+    def finish(self, ctx: StageContext, stage: Stage, iteration: int) -> Outcome:
+        """Write the document and commit the turn, unless the gate turned it down."""
+        run = self.run
+        gate = run.latest_gate(stage.key, iteration)
         stage.write(ctx, iteration)
+        run.progress = None
         if not gate.passed and stage.role:
             detail = "\n".join(f"{c.name}: {c.detail}" for c in gate.failures)
             return Outcome("gate_failed", detail)  # the checkpoint stays, for a retry
@@ -310,45 +532,35 @@ class Pipeline:
         if commit_all(self.clone, f"agent-dev: {stage.key} (run {run.id}, turn {iteration})"):
             self.event(f"Committed the result of {stage.key}")
         run.checkpoint = None
-        return stage.outcome(ctx, output, gate)
+        return stage.outcome(ctx, self.result(stage, iteration), gate)
 
-    def review(self, ctx: StageContext, stage: Stage, iteration: int, gate: GateResult) -> None:
-        role = ROLES[stage.reviewer]
-        mode = load_settings().review_mode(role.job)
-        if mode == "off" or not (self.run.scenario or role.real):
-            reason = "off in Settings" if mode == "off" else "not connected to Claude yet"
-            gate.checks.append(Check(name="reviewer", status="skipped", detail=reason))
-            return
-        stage.write(ctx, iteration)  # the reviewer reads the current document
-        result = self.call(
-            role.key,
-            stage,
-            iteration,
-            gate.attempt,
-            stage.prompt("review.md"),
-            stage.review_task(ctx),
-            Review,
+    # --- one agent call ---
+
+    def runner(self) -> AgentRunner:
+        run = self.run
+        if not run.scenario:
+            return ClaudeRunner(load_settings())
+        reference = load_profile(self.clone).reference_feature
+        return SimulatedRunner(
+            EXAMPLES_DIR / str(reference),
+            run.scenario,
+            self.store.run_dir(run.id),
+            delay=float(os.environ.get("AGENT_DEV_SIM_DELAY", "1")),
         )
-        review = check_findings(ctx.clone, result.output)
-        self.store.save_output(self.run.id, f"review-{stage.key}", iteration, review)
-        high = [f.comment for f in review.findings if f.severity == "high"]
-        detail = f"{len(review.findings)} finding(s), {len(review.dropped)} removed"
-        if mode == "blocking" and high:
-            gate.checks.append(
-                Check(name="reviewer (blocking)", status="fail", detail="; ".join(high))
-            )
-        else:
-            gate.checks.append(Check(name=f"reviewer ({mode})", status="pass", detail=detail))
 
     def call(
         self,
         role_key: str,
         stage: Stage,
+        part: Part,
         iteration: int,
-        attempt: int,
+        *,
         system_prompt: str,
         task: str,
-        output_model: type,
+        output_model: type[BaseModel],
+        label: str = "",
+        model: str = "",
+        effort: str = "",
         feedback: str = "",
         resume: str | None = None,
     ) -> AgentResult:
@@ -360,42 +572,55 @@ class Pipeline:
         request = AgentRequest(
             role=role,
             stage=stage.key,
+            part=part,
             iteration=iteration,
-            attempt=attempt,
+            attempt=run.progress.attempt if part in ("work", "answer") else 1,
             system_prompt=system_prompt,
             task=task,
             output_model=output_model,
             cwd=self.clone,
             spec_dir=run.spec_dir,
-            model=settings.model(role.job),
-            effort=settings.effort(role.job),
+            model=model or settings.model(role.job),
+            effort=effort or settings.effort(role.job),
             timeout_seconds=settings.agent_timeout_seconds,
             feedback=feedback,
             resume=resume,
         )
-        reference = load_profile(self.clone).reference_feature
-        runner = SimulatedRunner(
-            EXAMPLES_DIR / str(reference),
-            run.scenario,
-            self.store.run_dir(run.id),
-            delay=float(os.environ.get("AGENT_DEV_SIM_DELAY", "1")),
+        purpose = ", ".join(
+            filter(
+                None,
+                [
+                    label or f"{stage.key} {iteration}",
+                    "answers the Analyst" if part == "answer" else "",
+                    f"attempt {request.attempt}" if request.attempt > 1 else "",
+                ],
+            )
         )
-        self.event(f"{role.title} is working ({request.model}, {request.effort}, simulated)")
+        kind = "simulated" if run.scenario else "Claude"
+        self.event(f"{role.title}: {purpose} ({request.model}, {request.effort}, {kind})")
         started = time.monotonic()
-        result = runner.run(request)
+        result = self.runner().run(request)
         run.agent_calls += 1
         run.usage.append(
             CallRecord(
                 role=role.title,
                 stage=stage.key,
+                task=purpose,
                 model=request.model,
+                answered_by=result.model if result.model != request.model else "",
                 effort=request.effort,
                 tokens_in=result.tokens_in,
                 tokens_out=result.tokens_out,
+                # a session that goes on reports what it cost from its start
+                cost_usd=max(0.0, result.cost_usd - (run.progress.session_cost if resume else 0.0)),
                 seconds=round(time.monotonic() - started, 1),
             )
         )
         self.store.save(run)
+        if run.usage[-1].answered_by:
+            self.event(f"{result.model} answered instead of {request.model}")
+        if result.note:
+            self.event(result.note)
         return result
 
     # --- the accepted result ---
@@ -405,8 +630,9 @@ class Pipeline:
         if not run.delivered_branch:
             run.delivered_branch = free_branch(repo, run.branch)
             self.store.save(run)
-        ctx = StageContext(run, self.store, load_profile(self.clone))
-        STAGES["delivery"].write(ctx, run.iterations["delivery"])
-        commit_all(self.clone, f"agent-dev: accepted (run {run.id})")
+        if turn := run.iterations.get("delivery"):  # a handover stops before that stage
+            ctx = StageContext(run, self.store, load_profile(self.clone))
+            STAGES["delivery"].write(ctx, turn)
+            commit_all(self.clone, f"agent-dev: accepted (run {run.id})")
         fetch_branch(repo, self.clone, run.branch, run.delivered_branch)
         return Outcome("delivered", run.delivered_branch)

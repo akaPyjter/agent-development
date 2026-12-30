@@ -1,0 +1,17 @@
+{
+  "answers": [
+    {
+      "id": "CH-1",
+      "decision": "accepted",
+      "text": "The filter is optional in the request now, and a missing one means All. It is listed under the risks."
+    }
+  ],
+  "result": {
+    "base": "tech-design.json",
+    "add": {
+      "risks": [
+        "A page that was opened before the update sends no filter when a task is marked: a missing value has to mean All"
+      ]
+    }
+  }
+}

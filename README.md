@@ -1,19 +1,25 @@
 # agent-dev
 
 Give it a local git repository, a feature name and a description. Claude-based roles take the
-feature from the idea to a local branch: an Analyst challenges it, a Product Owner writes the story
-and mockups, you approve, an Architect designs it, a Developer and QA work in turns until QA is
-satisfied, and you accept the result.
+feature from the idea to a local branch: an Analyst challenges it and describes the story, a
+Product Owner writes criteria and mockups, you approve, an Architect designs it, a Developer and QA
+work in turns until QA is satisfied, and you accept the result.
 
-**Status: step 1 of [the plan](docs/plan.md).** The whole pipeline runs, but the agents are
+The [Analyst](docs/pipeline.md#the-analyst) checks its own work in a loop of 3 to 5 passes on
+different models, asks you at most once, questions the result of every other role, and keeps what
+it learns about your application in `KNOWLEDGE_BASE.md`.
+
+**Status: step 2 of [the plan](docs/plan.md).** The Analyst talks to Claude. The other roles are
 simulated: they return prepared answers for one example feature. Git, commands, tests, gates and
-the panel are real. Nothing is sent to Claude and no tokens are used.
+the panel are real. A simulated run sends nothing to Claude and uses no tokens.
 
 ## Requirements
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
 - git
 - Windows 11 (developed and tried there)
+- For real agents: [Claude Code](https://code.claude.com/docs/en/setup) on the `PATH`, signed in with
+  `/login` (Pro, Max, Team or Enterprise plan), or an API key
 
 ## Try it
 
@@ -25,22 +31,32 @@ uv run agent-dev serve
 
 `demo` creates the example todo app as a git repository and prints where. `serve` starts the panel
 on http://127.0.0.1:8321. Open **New run**: the form is filled in for the example app. Pick a
-scenario and start. **Browse...** opens your system's folder dialog. On a run's page, click a step in the progress bar to see only that step;
-**Overview** shows everything again.
+scenario and start. **Browse...** opens your system's folder dialog. On a run's page, click a step in
+the progress bar to see only that step; **Overview** shows everything again.
 
 | Scenario | What you see |
 |---|---|
 | Everything goes through | approve the story, accept the result, get a branch |
-| The Analyst objects | answer a question before the story is written |
+| The Analyst has questions | answer them in a form; two models find and confirm a mistake in the draft |
+| The Analyst advises against it | explain why you want it, or have it built anyway |
 | QA finds a bug | a second Developer round fixes it |
 | Plan limit reached | the run pauses; press Resume |
 
 The branch appears in the example repository only after you accept. Check it with
 `git switch feature/filter-tasks-by-status`, then `uv run pytest`.
 
-On your own repository, with **real agents**, a run stops after the start checks, because no role
-is connected to Claude yet. The checks need an [`.agent-dev.toml`](docs/pipeline.md#agent-devtoml);
-without one they report "not configured". Such a run also leaves its history there.
+Tick **Full auto** and the run asks you nothing: it takes the recommended answers, approves, accepts
+and creates the branch by itself. [What it decides](docs/pipeline.md#full-auto).
+
+On your own repository, choose **real agents**. The run ends after the analysis, because the next
+role is not connected to Claude yet: you can take the analysis and `KNOWLEDGE_BASE.md` as a branch.
+The start checks need an [`.agent-dev.toml`](docs/pipeline.md#agent-devtoml); without one they
+report "not configured".
+
+What it uses: with `CLAUDE_AUTH=plan` the calls count against the limits of your claude.ai plan.
+**On a Pro plan every call to `claude-fable-5-2` is charged to your usage credits instead,** so the
+default for the first and last pass is `claude-opus-5-6`. You can change it on the Settings page.
+The price of every call is in the run's **Agent calls**.
 
 ## Where the history is
 
@@ -56,8 +72,8 @@ The panel reads finished runs from the checked-out files, so on a branch without
 
 ## Settings
 
-Model and effort of every role, reviewer modes and limits are in `.env` (copy `.env.example`), or
-on the **Settings** page, which edits the same file.
+Model and effort of every role, the models and the length of the Analyst's loop, reviewer modes and
+limits are in `.env` (copy `.env.example`), or on the **Settings** page, which edits the same file.
 
 ## Commands
 
@@ -67,16 +83,18 @@ on the **Settings** page, which edits the same file.
 | `uv run agent-dev advance <run>` | work on a run until it needs you (the panel does this for you) |
 | `uv run agent-dev demo [--dir PATH]` | create the example app |
 | `uv run ruff check .` and `uv run ruff format --check .` | lint and format check |
+| `uv run pytest` | tests, without Claude |
+| `uv run python evals/analyst.py [idea ...]` | the real Analyst on ideas with a known verdict. Asks Claude |
 
 ## Read next
 
-- [docs/pipeline.md](docs/pipeline.md): stages, gates, the Developer-QA loop, the files in your repo
-  and the history of a run
+- [docs/pipeline.md](docs/pipeline.md): stages, the Analyst, gates, the Developer-QA loop, the files
+  in your repo and the history of a run
 - [docs/architecture.md](docs/architecture.md): processes, state, isolation, decisions
 - [docs/plan.md](docs/plan.md): decisions taken and the steps to come
 - [CLAUDE.md](CLAUDE.md): how to change this project
 
 ## Safety
 
-Commands from the target repository run on your machine with your user rights. Use it on
-repositories you trust. See [docs/architecture.md](docs/architecture.md#isolation-and-its-limits).
+Commands from the target repository run on your machine with your user rights, and real agents read
+its files and send them to Claude. Use it on repositories you trust. See [docs/architecture.md](docs/architecture.md#isolation-and-its-limits).

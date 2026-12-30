@@ -19,13 +19,16 @@ class TechDesignStage(Stage):
         spec = ctx.run.spec_dir
         return "\n\n".join(
             [
-                feature_brief(ctx.run),
+                feature_brief(ctx),
                 f"The approved story is `{spec}/02-story.md`. The analysis is "
                 f"`{spec}/01-analysis.md`.",
             ]
         )
 
     def wants_review(self, output: TechDesign) -> bool:
+        return output.verdict == "ready"
+
+    def wants_challenge(self, output: TechDesign) -> bool:
         return output.verdict == "ready"
 
     def gate(self, ctx: StageContext, output: TechDesign, gate: GateResult) -> None:

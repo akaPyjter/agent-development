@@ -1,5 +1,8 @@
 {% macro decision_list(decisions) %}
 {% for decision in decisions %}
-- {{ decision.at | stamp }} - {{ decision.label }}{{ ": " ~ decision.text if decision.text else "" }}
+- {{ decision.at | stamp }} - {{ decision.label }} ({{ "full auto" if decision.auto else "you" }}){{ ": " ~ decision.text if decision.text else "" }}
+{% for number, answer in decision.answers.items() %}
+  - {{ number }}: {{ answer }}
+{% endfor %}
 {% endfor %}
 {% endmacro %}

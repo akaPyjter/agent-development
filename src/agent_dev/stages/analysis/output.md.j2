@@ -1,49 +1,167 @@
 {% from "_gate.md.j2" import gate_table %}
 {% from "_decisions.md.j2" import decision_list %}
+{% from "_knowledge.md.j2" import knowledge_report %}
+{% set story = analysis.story %}
+{% set verdicts = {"go": "go", "reject": "do not build this", "too_big": "too big for one story"} %}
 # Analysis: {{ run.feature }}
 
-**Verdict: {{ last.output.verdict }}**
+**Verdict: {{ verdicts[analysis.verdict] }}**{{ "" if finished else " (a draft that is still being checked)" }}
 
-{{ last.output.summary }}
+{{ analysis.summary }}
 
+{% if analysis.simpler_alternative %}
+**Simpler alternative:** {{ analysis.simpler_alternative }}
+
+{% endif %}
 ## Request
 
 {{ run.description }}
 
-{% if last.output.objections %}
+{% if questions %}
+## Questions and answers
+
+{% for question in questions %}
+- **{{ question.id }}** {{ question.question }}
+  - Why it matters: {{ question.why }}
+  - Options: {{ question.options | join(" / ") }}
+{% if question.id not in answers %}
+  - Not answered yet. Recommended: {{ question.recommended }}
+{% elif asked %}
+  - **Answer:** {{ answers[question.id] }}
+{% else %}
+  - **Taken without asking (full auto):** {{ answers[question.id] }}
+{% endif %}
+{% endfor %}
+{% for comment in comments %}
+- **Comment of the user:** {{ comment }}
+{% endfor %}
+
+{% endif %}
+{% if analysis.objections %}
 ## Objections
 
-{% for objection in last.output.objections %}
-- **{{ objection.severity }}**: {{ objection.text }}
+{% for objection in analysis.objections %}
+- **{{ objection.severity }}**: {{ objection.text }}{{ " Instead: " ~ objection.suggestion if objection.suggestion else "" }}
 {% endfor %}
 
 {% endif %}
-{% if last.output.questions %}
-## Questions
+{% if analysis.split %}
+## Parts
 
-{% for question in last.output.questions %}
-- {{ question.text }}
-  - Answer: {{ question.answer or "(none yet)" }}
-{% endfor %}
-
-{% endif %}
-{% if last.output.simpler_alternative %}
-## Simpler alternative
-
-{{ last.output.simpler_alternative }}
-
-{% endif %}
-{% if last.output.split_proposal %}
-## Proposed split
-
-{% for part in last.output.split_proposal %}
+{% for part in analysis.split %}
 {{ loop.index }}. {{ part }}
 {% endfor %}
 
+{% if story %}
+The story below is part 1.
 {% endif %}
-{% set decisions = turns | map(attribute="decisions") | sum(start=[]) %}
+
+{% endif %}
+{% if story %}
+## Story: {{ story.title }}
+
+{{ story.user_story }}
+
+**Problem:** {{ story.problem }}
+
+### What the application does today
+
+{% for fact in story.today %}
+- {{ fact.text }} {{ "(`" ~ fact.file ~ "`: \"" ~ (fact.quote | cell) ~ "\")" if fact.quote else "(searched: " ~ fact.searched ~ ")" }}
+{% endfor %}
+
+### Rules
+
+{% for rule in story.rules %}
+**{{ rule.id }}** {{ rule.text }}
+
+| Given | When | Then |
+|---|---|---|
+{% for example in rule.examples %}
+| {{ example.given | cell }} | {{ example.when | cell }} | {{ example.then | cell }} |
+{% endfor %}
+
+{% endfor %}
+{% if story.edge_cases %}
+### Edge cases
+
+| Case | Expected |
+|---|---|
+{% for edge in story.edge_cases %}
+| {{ edge.case | cell }} | {{ edge.expected | cell }} |
+{% endfor %}
+
+{% endif %}
+### In scope
+
+{% for item in story.in_scope %}
+- {{ item }}
+{% endfor %}
+
+### Out of scope
+
+{% for item in story.out_of_scope %}
+- {{ item }}
+{% endfor %}
+
+{% if story.quality %}
+### Quality
+
+{% for item in story.quality %}
+- {{ item }}
+{% endfor %}
+
+{% endif %}
+{% if story.assumptions %}
+### Assumptions
+
+{% for assumption in story.assumptions %}
+- {{ assumption.text }} Reason: {{ assumption.reason }} If wrong: {{ assumption.if_wrong }}
+{% endfor %}
+
+{% endif %}
+{% endif %}
+## How this was checked
+
+| Pass | Model | Why this pass | Result |
+|---|---|---|---|
+{% for one in cycle %}
+{% set major = one.corrections.values() | selectattr("severity", "equalto", "major") | list | length %}
+| {{ loop.index }}, {{ one.kind }} | {{ one.model }} | {{ one.why | cell }} | {{ ((one.check.summary ~ " " ~ major ~ " major and " ~ (one.corrections | length - major) ~ " minor correction(s).") if one.check else "Verdict: " ~ verdicts[one.analysis.verdict] ~ ".") | cell }} |
+{% endfor %}
+
+{% for item in standings %}
+- **{{ item.id }}** ({{ item.correction.severity }}) in `{{ item.correction.file }}` at "{{ item.correction.quote | cell }}": {{ item.correction.problem }} If it stays: {{ item.correction.consequence }} Proposal: {{ item.correction.proposal }}
+{% if item.ruling %}
+  - **{{ item.ruling.ruling | capitalize }}** by a later check: {{ item.ruling.reason }}
+{% endif %}
+{% if item.decision %}
+  - **{{ item.decision | capitalize }}** in the last pass: {{ item.reason }}
+{% endif %}
+{% endfor %}
+
+{% if knowledge or analysis.knowledge %}
+## Knowledge base
+
+{% if knowledge %}
+{{ knowledge_report(knowledge) }}
+{% else %}
+Proposed for `KNOWLEDGE_BASE.md`. The program writes these entries after the last pass, and creates the
+file if there is none:
+
+{% for change in analysis.knowledge %}
+{% if change.action == "remove" %}
+- remove {{ change.id }}: {{ change.why }}
+{% else %}
+- {{ change.action }} {{ change.id }} {{ "(" ~ change.section ~ ")" if change.section else "" }} {{ change.text }} Source: {{ "`" ~ change.file ~ "`" if change.source == "code" else "the user" }}, "{{ change.quote | cell }}"
+{% endif %}
+{% endfor %}
+{% endif %}
+
+{% endif %}
+{% set decisions = turns | map(attribute="decisions") | sum(start=[]) | rejectattr("kind", "equalto", "questions") | list %}
 {% if decisions %}
-## Your decisions
+## Decisions
 
 {{ decision_list(decisions) }}
 

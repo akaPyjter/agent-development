@@ -6,5 +6,6 @@ class DeliveryFacts(BaseModel):
 
     changed_files: dict[str, str]  # path -> A, M or D
     open_findings: list[str]
+    disagreements: list[str]  # challenges of the Analyst that an author rejected
     open_bugs: list[str]
     test_changes: list[str]

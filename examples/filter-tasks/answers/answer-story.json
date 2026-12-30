@@ -1,0 +1,27 @@
+{
+  "answers": [
+    {
+      "id": "CH-1",
+      "decision": "accepted",
+      "text": "Added as an edge case: adding a task shows all tasks again."
+    },
+    {
+      "id": "CH-2",
+      "decision": "rejected",
+      "text": "The three links look the same without it, and weight and underline can be seen without telling colours apart. A tester needs to know what to look for.",
+      "file": "{spec}/01-analysis.md",
+      "quote": "sees which choice is active"
+    }
+  ],
+  "result": {
+    "base": "story.json",
+    "add": {
+      "edge_cases": [
+        {
+          "case": "The user adds a task while Active or Done is chosen",
+          "expected": "The page shows All again, so the new task is always visible"
+        }
+      ]
+    }
+  }
+}

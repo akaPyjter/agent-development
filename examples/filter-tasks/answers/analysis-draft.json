@@ -1,0 +1,122 @@
+{
+  "verdict": "go",
+  "summary": "The list gets three choices, all, open and finished tasks, so that finished ones are out of the way without being lost. It is a small change: the application knows which tasks are done, and only the page has to choose. What needs care is marking a task while a choice is active, because every action leads back to the whole list today.",
+  "objections": [
+    {
+      "severity": "minor",
+      "text": "The tasks live in memory, so a restart empties a long list before the filter helps much.",
+      "suggestion": "Make storing the tasks one of the next stories."
+    }
+  ],
+  "story": {
+    "title": "Show all, open or finished tasks",
+    "user_story": "As a person with a long task list, I want to see only the open or only the finished tasks, so that finished ones are not in the way when I look for what is left.",
+    "problem": "Finished tasks stay between the open ones. With a long list the user has to read past them to find what is left, and nothing can hide them.",
+    "today": [
+      {
+        "text": "The start page always lists every task.",
+        "file": "app.py",
+        "quote": "return render(store.all())"
+      },
+      {
+        "text": "A task is either done or not. There is no third state.",
+        "file": "todos.py",
+        "quote": "done: bool = False"
+      },
+      {
+        "text": "Adding or marking a task leads back to the whole list.",
+        "file": "app.py",
+        "quote": "return RedirectResponse(\"/\", status_code=303)"
+      },
+      {
+        "text": "Nothing filters, searches or sorts the list.",
+        "searched": "filter, status, search and sort in app.py, todos.py and tests/"
+      }
+    ],
+    "rules": [
+      {
+        "id": "R-1",
+        "text": "The user can choose between all tasks, only the open ones and only the finished ones, and sees which choice is active.",
+        "examples": [
+          {
+            "given": "Buy milk and Walk the dog are open, Read a book is done",
+            "when": "the user chooses the open tasks",
+            "then": "Buy milk and Walk the dog are listed, Read a book is not, and this choice is marked as active"
+          },
+          {
+            "given": "the same three tasks",
+            "when": "the user chooses the finished tasks",
+            "then": "only Read a book is listed"
+          }
+        ]
+      },
+      {
+        "id": "R-2",
+        "text": "Without a choice the list shows all tasks.",
+        "examples": [
+          {
+            "given": "Buy milk is open, Read a book is done",
+            "when": "the user opens the start page",
+            "then": "both tasks are listed, and the choice of all tasks is marked as active"
+          }
+        ]
+      },
+      {
+        "id": "R-3",
+        "text": "The choice stays when the page is reloaded and when a task is marked.",
+        "examples": [
+          {
+            "given": "the open tasks are chosen and Buy milk is listed",
+            "when": "the user marks Buy milk as done",
+            "then": "the open tasks are still chosen, and Buy milk is gone from the list"
+          },
+          {
+            "given": "the finished tasks are chosen",
+            "when": "the user reloads the page",
+            "then": "the finished tasks are still chosen"
+          }
+        ]
+      },
+      {
+        "id": "R-4",
+        "text": "When no task fits the choice, a message says so.",
+        "examples": [
+          {
+            "given": "every task is open",
+            "when": "the user chooses the finished tasks",
+            "then": "a message says that there are none"
+          }
+        ]
+      }
+    ],
+    "edge_cases": [
+      {
+        "case": "The user opens a saved link with a choice that does not exist",
+        "expected": "All tasks are listed, as without a choice"
+      },
+      {
+        "case": "There are no tasks at all",
+        "expected": "The message of R-4 is shown"
+      }
+    ],
+    "in_scope": [
+      "Choosing between all, open and finished tasks",
+      "Keeping the choice after a reload and after marking a task",
+      "A message when the list is empty"
+    ],
+    "out_of_scope": [
+      "Searching by text",
+      "Sorting",
+      "Remembering the choice for the next visit to the start page",
+      "The number of tasks behind each choice"
+    ],
+    "quality": [],
+    "assumptions": [
+      {
+        "text": "The choice belongs to the open page, not to the person.",
+        "reason": "The application has no accounts, and a link can hold the choice.",
+        "if_wrong": "The choice has to be stored for each browser or each person."
+      }
+    ]
+  }
+}

@@ -46,6 +46,16 @@ class Option(BaseModel):
     style: str = ""  # primary | danger
 
 
+class AnswerField(BaseModel):
+    """One of several things you are asked at once. Left empty, it takes the default."""
+
+    id: str
+    text: str
+    why: str = ""
+    options: list[str] = []
+    default: str = ""
+
+
 class Question(BaseModel):
     """Something only you can decide. A decision answers exactly one question."""
 
@@ -53,6 +63,7 @@ class Question(BaseModel):
     title: str
     message: str = ""
     options: list[Option]
+    fields: list[AnswerField] = []
     id: str = ""
 
 
@@ -60,6 +71,7 @@ class Decision(BaseModel):
     question_id: str
     action: str
     text: str = ""
+    answers: dict[str, str] = {}  # id of an answer field -> what you wrote or picked
     at: str = Field(default_factory=now)
 
 
@@ -72,6 +84,8 @@ class DecisionRecord(BaseModel):
     action: str
     label: str
     text: str = ""
+    answers: dict[str, str] = {}  # complete: defaults are filled in
+    auto: bool = False  # full auto decided, not you
     at: str = Field(default_factory=now)
 
 
@@ -119,15 +133,85 @@ class Review(BaseModel):
     dropped: list[str] = []
 
 
+class Challenge(BaseModel):
+    """A doubt about another role's result that its author has to answer."""
+
+    severity: Literal["major", "minor"] = Field(
+        description="major: if you are right, the wrong thing gets built or something breaks."
+    )
+    file: str = Field(description="Path of the file you quote, relative to the repository.")
+    quote: str = Field(description="The exact passage you doubt, copied from that file.")
+    challenge: str = Field(
+        description="The doubt as one direct question or statement that the author can answer."
+    )
+    consequence: str = Field(description="What goes wrong, and for whom, if the author is wrong.")
+    suggestion: str = Field("", description="A better way, if you have one.")
+
+
+class ChallengeAnswer(BaseModel):
+    id: str = Field(description="The number of the challenge, for example CH-1.")
+    decision: Literal["accepted", "rejected"]
+    text: str = Field(
+        description="accepted: what you changed. rejected: why your result is right as it is."
+    )
+    file: str = Field("", description="rejected: path of the file that shows it.")
+    quote: str = Field("", description="rejected: the exact passage in that file.")
+
+
+class Challenges(BaseModel):
+    """One round of challenges with its answers, as the program keeps it."""
+
+    summary: str = ""
+    asked: dict[str, Challenge] = {}  # numbered by code: CH-1, CH-2, ...
+    dropped: list[str] = []  # their quote does not exist
+    answers: list[ChallengeAnswer] = []
+    changed: bool = False  # the author changed its result or a file while answering
+
+    @property
+    def rejected(self) -> list[tuple[str, Challenge, ChallengeAnswer]]:
+        """Where the Analyst and the author still disagree."""
+        return [
+            (answer.id, self.asked[answer.id], answer)
+            for answer in self.answers
+            if answer.decision == "rejected" and answer.id in self.asked
+        ]
+
+
 class CallRecord(BaseModel):
     role: str
     stage: str
+    task: str = ""  # what the call was for, for example "pass 2, check"
     model: str
+    answered_by: str = ""  # the model that answered, when it was another one
     effort: str
     tokens_in: int = 0
     tokens_out: int = 0
+    cost_usd: float = 0.0  # at API prices, also when a claude.ai plan covers it
     seconds: float = 0.0
     at: str = Field(default_factory=now)
+
+
+class Phase(StrEnum):
+    """The parts of a stage's turn, in order. Each makes at most one agent call."""
+
+    WORK = "work"  # the author does the job, or reacts to a failed gate or a challenge
+    GATE = "gate"  # code checks the result
+    CHALLENGE = "challenge"  # the Analyst questions it, once per stage
+    REVIEW = "review"  # an independent reviewer reads it
+    KNOWLEDGE = "knowledge"  # the Analyst brings KNOWLEDGE_BASE.md up to date
+    FINISH = "finish"
+
+
+class Progress(BaseModel):
+    """How far the current turn has come, so that a pause never costs a finished agent call."""
+
+    phase: Phase = Phase.WORK
+    attempt: int = 1
+    session: str | None = None  # the author's, to continue it
+    session_cost: float = 0.0
+    note: str = ""  # what the author has to react to
+    answering: bool = False  # the note holds challenges
+    snapshot: str | None = None  # the clone after the last finished phase
 
 
 class Run(BaseModel):
@@ -136,6 +220,7 @@ class Run(BaseModel):
     feature: str
     description: str
     scenario: str | None = None  # None = real agents
+    full_auto: bool = False  # the run answers its questions itself, see `core/flow.py`
     created_at: str = Field(default_factory=now)
     updated_at: str = Field(default_factory=now)
 
@@ -157,11 +242,12 @@ class Run(BaseModel):
 
     round: int = 1  # Developer-QA round
     round_limit: int = 3
-    call_limit: int = 20
+    call_limit: int = 40
     agent_calls: int = 0
     iterations: dict[str, int] = {}  # completed turns per stage
     feedback: dict[str, str] = {}  # waiting for the next turn of a stage
     checkpoint: str | None = None  # commit to return to when a step is repeated
+    progress: Progress | None = None  # of the turn that is under way
     approved_story: int | None = None
     approved_at: str | None = None
     accepted_at: str | None = None
