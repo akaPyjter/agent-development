@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup: filter bar, refreshed look</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; display: flex; flex-wrap: wrap; gap: 2rem; color: #1f2328; }
+  section { width: 16rem; }
+  h2 { font-size: .75rem; text-transform: uppercase; color: #666; border-bottom: 1px solid #ddd; }
+  nav { display: inline-flex; gap: .25rem; padding: .25rem; margin: .8rem 0; background: #eef0ec; border-radius: 999px; }
+  nav a { padding: .3rem .8rem; border-radius: 999px; }
+  nav a.chosen { background: #1f2328; color: #fff; font-weight: bold; text-decoration: underline; }
+  nav a:focus-visible, button:focus-visible { outline: 2px solid #2456c9; outline-offset: 2px; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: .75rem; align-items: center; padding: .55rem 0; border-bottom: 1px solid #eee; }
+  li.done span { text-decoration: line-through; color: #666; }
+  button { width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid #bbb; background: #fff; }
+  .empty { color: #555; text-align: center; padding: 1.5rem; border: 1px dashed #bbb; border-radius: 8px; }
+  input { width: 8rem; padding: .4rem .6rem; border: 1px solid #bbb; border-radius: 8px; }
+  form button { width: auto; border-radius: 8px; padding: 0 .8rem; }
+</style>
+</head>
+<body>
+<section>
+  <h2>All (default)</h2>
+  <h1>Todo</h1>
+  <form><input placeholder="New task" data-testid="new-title"> <button data-testid="add">Add</button></form>
+  <nav>
+    <a class="chosen" tabindex="0" data-testid="filter-all">All</a>
+    <a tabindex="0" data-testid="filter-active">Active</a>
+    <a tabindex="0" data-testid="filter-done">Done</a>
+  </nav>
+  <ul>
+    <li><button>○</button><span>Buy milk</span></li>
+    <li><button>○</button><span>Walk the dog</span></li>
+    <li class="done"><button>✓</button><span>Read a book</span></li>
+  </ul>
+</section>
+<section>
+  <h2>Active</h2>
+  <h1>Todo</h1>
+  <form><input placeholder="New task" data-testid="new-title"> <button data-testid="add">Add</button></form>
+  <nav>
+    <a tabindex="0" data-testid="filter-all">All</a>
+    <a class="chosen" tabindex="0" data-testid="filter-active">Active</a>
+    <a tabindex="0" data-testid="filter-done">Done</a>
+  </nav>
+  <ul>
+    <li><button>○</button><span>Buy milk</span></li>
+    <li><button>○</button><span>Walk the dog</span></li>
+  </ul>
+</section>
+<section>
+  <h2>Done, nothing to show</h2>
+  <h1>Todo</h1>
+  <form><input placeholder="New task" data-testid="new-title"> <button data-testid="add">Add</button></form>
+  <nav>
+    <a tabindex="0" data-testid="filter-all">All</a>
+    <a tabindex="0" data-testid="filter-active">Active</a>
+    <a class="chosen" tabindex="0" data-testid="filter-done">Done</a>
+  </nav>
+  <p class="empty" data-testid="empty">No tasks match this filter.</p>
+</section>
+</body>
+</html>

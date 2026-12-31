@@ -1,10 +1,9 @@
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import GateResult
+from agent_dev.core.models import EarlierTests, GateResult
 from agent_dev.stages.base import (
     Stage,
     StageContext,
@@ -17,12 +16,7 @@ from agent_dev.stages.checks import run_acceptance, run_checks
 from agent_dev.stages.qa.contract import Evidence, QaReport
 from agent_dev.stages.story.contract import Story
 from agent_dev.target.commands import CaseResult, app_server, free_port
-
-
-def mentions(test_name: str, criterion: str) -> bool:
-    """`test_ac_2_...`, `test_AC2` and "AC-2 shows ..." all belong to AC-2."""
-    number = criterion.split("-")[-1]
-    return re.search(rf"(?<![a-z0-9])ac[-_ ]?0*{number}(?!\d)", test_name.lower()) is not None
+from agent_dev.target.evidence import mentions
 
 
 def _collect(
@@ -34,7 +28,10 @@ def _collect(
         path = (ctx.spec / result.screenshot).resolve()
         if result.screenshot and path.is_relative_to(folder) and path.is_file():
             screenshots[result.criterion] = result.screenshot
-    passed = [case.name for case in cases if case.status == "passed"]
+    earlier = ctx.output("tests-start", ctx.run.iterations.get("start", 0), EarlierTests)
+    known = set(earlier.tests) if earlier else set()
+    # every story counts from AC-1, so an older test with the same number proves another criterion
+    passed = [case.name for case in cases if case.status == "passed" and case.test not in known]
     tests = {c: [name for name in passed if mentions(name, c)] for c in wanted}
     return Evidence(tests=tests, screenshots=screenshots)
 
@@ -106,7 +103,8 @@ class QaStage(Stage):
         unproven = [
             c for c in wanted if not evidence.tests.get(c) and c not in evidence.screenshots
         ]
-        gate.add("every criterion has a test or a screenshot", not unproven, ", ".join(unproven))
+        proven = "every criterion has a new test or a screenshot"
+        gate.add(proven, not unproven, ", ".join(unproven))
 
     def outcome(self, ctx: StageContext, output: QaReport, gate: GateResult) -> Outcome:
         if output.verdict == "blocked":

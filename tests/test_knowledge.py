@@ -103,6 +103,14 @@ def test_only_the_named_entry_changes(repo, newline):
     assert [path.name for path in repo.iterdir() if path.suffix != ".py"] == ["KNOWLEDGE_BASE.MD"]
 
 
+def test_an_entry_stays_under_a_heading_that_you_translated(repo):
+    own = "# Baza\n\n## Zasady\n\n- **K-1** A title is needed.\n\n## Notes\n"
+    (repo / "KNOWLEDGE_BASE.md").write_text(own, encoding="utf-8")
+    assert knowledge.update(repo, [change("update", id="K-1", section="rules")], "").applied
+    text = written(repo)
+    assert "## Zasady\n\n- **K-1** A task needs a title." in text and "Business rules" not in text
+
+
 def test_a_fact_from_the_user_needs_the_users_words(repo):
     said = change(source="user", file="", quote="only for me", text="One person uses the list.")
     assert knowledge.update(repo, [said], "").refused
@@ -132,7 +140,7 @@ def test_unknown_double_and_surplus_entries_are_refused(repo, monkeypatch):
     knowledge.update(repo, [change()], "")
     assert "no such entry" in knowledge.update(repo, [change("update", id="K-9")], "").refused[0]
     assert "K-1 says the same" in knowledge.update(repo, [change()], "").refused[0]
-    monkeypatch.setattr(knowledge, "MAX_ENTRIES", 1)
+    monkeypatch.setattr(knowledge.FILE, "max_entries", 1)
     assert "full" in knowledge.update(repo, [change(text="Another one.")], "").refused[0]
 
 

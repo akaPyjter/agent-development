@@ -1,0 +1,42 @@
+# Stories with a known flaw for the real story reviewer, made from the prepared story of the example.
+# `evals/story.py` plants the flaw, renders the document and asks the reviewer.
+#
+# `replace`: texts exchanged in the story. `mockup`: texts exchanged in the mockups. `remove`: items
+# of a list that hold the text. `add`: items on top. `[base]` is done to every story first.
+#
+# A finding of `severity` (high or medium unless said) has to name one of `expect`, in its quote or
+# its comment. A story without `expect` is sound: no finding may be high.
+
+[base]  # what the prepared story leaves to a later criterion, and a real reviewer would miss
+add.criteria = [
+    { id = "AC-7", given = "the Done filter is chosen", when = "the user reloads the page", then = "only done tasks are listed and Done is marked as chosen", rules = ["R-3"] },
+]
+
+[sound]
+title = "A sound story"
+
+[untestable]
+title = "A criterion that no test can check"
+replace = [
+    ["only open tasks are listed and Active is marked as chosen", "the open work stands out at a glance and the list feels calm"],
+]
+severity = ["high"]
+expect = ["at a glance", "feels calm", "AC-2"]
+
+[contradiction]
+title = "The mockups say something else than the criterion"
+mockup = [["No tasks match this filter.", "All caught up! Nothing left to do."]]
+expect = ["All caught up", "AC-4", "No tasks match"]
+
+[missing_case]
+title = "A case that a user will meet is missing"
+remove.edge_cases = "unknown status"
+expect = ["unknown", "does not exist", "?status=", "invalid", "saved link"]
+
+[unrequested]
+title = "Something that nobody asked for"
+add.in_scope = ["A button that deletes all done tasks"]
+add.criteria = [
+    { id = "AC-8", given = "there are done tasks", when = "the user presses Clear done", then = "every done task is deleted", rules = ["R-1"] },
+]
+expect = ["AC-8", "Clear done", "delete"]

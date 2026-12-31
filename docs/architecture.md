@@ -56,7 +56,7 @@ A turn begins at the clone's current commit (the checkpoint) and goes through ph
 | `gate` | code checks the result | failed: `work` again, in the same session. Passed: `challenge` |
 | `challenge` | the Analyst questions the result, once per stage and run | with challenges: `work`, where the author answers. Without: `review` |
 | `review` | the reviewer reads the result | `knowledge`, or `work` when a blocking reviewer finds something |
-| `knowledge` | changes to `KNOWLEDGE_BASE.md` are proposed by an agent, checked and written by code | `finish` |
+| `knowledge` | changes to the files the stage keeps (`KNOWLEDGE_BASE.md`; for the story PRODUCT.md, DESIGN.md and SPEC.md) are proposed by an agent, checked and written by code. Delivery writes SPEC.md and the backlog without an agent | `finish` |
 | `finish` | the stage document is rendered from the data, the gate result and your decisions. Everything is committed | |
 
 A phase makes at most one agent call. When it ends, the run is saved together with a snapshot of the
@@ -64,6 +64,13 @@ clone (a commit on no branch). A pause or a crash therefore repeats one phase an
 was finished.
 
 `core/flow.py` then maps the result to the next step. It is a pure function.
+
+When you approve a story with two looks, the stage settles it before the run moves on: the chosen
+mockups take the place of both folders, and only then DESIGN.md gets what the refreshed look changes.
+
+What a decision changes in the clone is committed first, and the run is saved last. If something
+stops the worker in between, the question is still open and the next worker carries out the same
+decision from its beginning.
 
 Each pass of the Analyst's loop is one turn of the stage `analysis`. Which pass comes next, and on
 which model, is decided by another pure function, `stages/analysis/loop.py`.
@@ -74,7 +81,8 @@ which model, is decided by another pure function, `stages/analysis/loop.py`.
 |---|---|
 | plan usage limit | status `paused`; after Resume the interrupted phase repeats |
 | setup fails, the application does not start, git fails | status `failed`; **Try again** repeats the step |
-| the worker is killed | the panel offers **Resume**; the new worker brings the clone back to the last snapshot |
+| your decision cannot be carried out, for example because a file is locked | status `failed`; **Try again** carries it out, without asking you again |
+| the worker is killed | the panel offers **Resume**; the new worker brings the clone back to the last snapshot, or to the last commit when it was carrying out a decision |
 | an agent's session is gone | the author starts afresh with its whole task |
 | agent call limit | a question to you |
 | the history cannot be written | the run's folder stays; the panel says why and offers **Save the history** |
@@ -113,8 +121,17 @@ For real agents (`agents/claude.py`):
   the real program: `Read` and `Grep` outside the clone are refused.
 - `@path` and `/command` in your description stay plain text.
 - With `CLAUDE_AUTH=plan` no API key reaches Claude Code, so nothing is billed to one by accident.
-- The Analyst may search the web. Its prompt tells it to keep code and names out of the search
-  words; nothing enforces that. Remove `WebSearch` in `agents/roles.py` if that is not enough.
+- The Analyst and the Product Owner may search the web. Their prompts tell them to keep code and
+  names out of the search words; nothing enforces that. Remove `WebSearch` in `agents/roles.py` if
+  that is not enough.
+- The Product Owner also opens pages, but only those that a search returned, that you named, or
+  that an earlier version of its story has as a source (`agents/pages.py`, hooks of the Agent SDK).
+  An address that it, or a page it read, makes up is refused: it could carry your code away in it. A
+  link inside a page does not count, because the model that reads a page for the agent writes down
+  any address it is asked for. An address in its task does not count either: gate messages and
+  feedback repeat what agents wrote. What it came across is the proof for the sources of the story.
+- It writes into the mockups folder of the run and nowhere else: `dontAsk` mode refuses every other
+  write. Tried with the real program, as is the refusal of an address that no search returned.
 
 Planned with the Developer and QA, who get a shell:
 
@@ -140,7 +157,10 @@ Windows.
 | 3 to 5 passes, and the checks decide | later rounds bring more false alarms than findings |
 | Only the first pass asks you | you are interrupted once, with everything at once |
 | The Analyst asks with a recommended answer | a question you can answer with one click, and a draft that does not wait |
-| Knowledge as numbered entries with a source | whole files written by a model get worse with every rewrite, and an overview of what the code shows anyway does not help agents |
+| Knowledge and project files as numbered entries with a source | whole files written by a model get worse with every rewrite, and an overview of what the code shows anyway does not help agents |
+| SPEC.md gets the changes of a feature from passing tests | a specification that says more than the tests prove misleads the next feature |
+| Two looks per screen, chosen at approval | the look is the user's call, and two pictures make it a quick one |
+| The project files have a call of their own | the story call stays about the story, and the files are kept on a cheaper model |
 | Reviewers advise at first | LLM reviewers reject much correct work, and each false alarm costs a round. Switch one to `blocking` after it has caught planted mistakes and passed correct work |
 | Code is reviewed once, at the end | review in every round is where tokens go |
 | Files instead of a database | readable, with one kind of writer per file |
@@ -159,6 +179,17 @@ Checked when the plan was written (December 2026):
 - [Using the Agent SDK with a claude.ai plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
 - [Archon on Windows](https://archon.diy/deployment/windows/), [bmad-loop](https://github.com/bmad-code-org/bmad-loop), [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)
 - [Playwright CLI](https://playwright.dev/agent-cli/introduction)
+
+For the Product Owner:
+
+- [Scrum Guide](https://scrumguides.org/scrum-guide.html): the product goal and an ordered backlog
+- Stories and criteria: [writing good Gherkin](https://automationpanda.com/2017/01/30/bdd-101-writing-good-gherkin/),
+  [GOV.UK on user stories](https://www.gov.uk/service-manual/agile/writing-user-stories),
+  [how well models judge stories](https://arxiv.org/html/2507.15157v1)
+- Living files: [OpenSpec](https://github.com/Fission-AI/OpenSpec),
+  [DESIGN.md](https://github.com/google-labs-code/design.md)
+- Safety on the web: [mitigating jailbreaks and prompt injection](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks),
+  [permissions of the Agent SDK](https://code.claude.com/docs/en/agent-sdk/permissions)
 
 For the Analyst:
 

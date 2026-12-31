@@ -14,7 +14,7 @@ from agent_dev.target.workspace import git
 LIMIT = PlanLimitReached(datetime(2026, 12, 27, 12, 0).astimezone())
 HAPPY = [
     *["analyst"] * 3,
-    *["product_owner", "challenge_story", "answer_story", "story_reviewer"],
+    *["product_owner", "challenge_story", "answer_story", "story_reviewer", "files_story"],
     *["architect", "challenge_tech_design", "answer_tech_design", "design_reviewer"],
     *["developer", "challenge_development", "answer_development", "knowledge_development"],
     *["qa", "challenge_qa"],
@@ -178,14 +178,18 @@ def test_without_challenges_nothing_is_asked(at_story, settings):
 
 
 def test_real_agents_hand_over_what_is_ready(start):
-    """The Analyst is connected to Claude, the Product Owner is not."""
+    """The Analyst and the Product Owner are connected to Claude, the Architect is not."""
     drive = start(None)
-    run = drive.advance()
-    assert (run.question.kind, run.step) == ("handover", Step.STORY)
+    assert drive.advance().step == Step.APPROVAL
+    run = drive.decide("approve")
+    assert (run.question.kind, run.step) == ("handover", Step.TECH_DESIGN)
     run = drive.decide("accept")
-    assert run.status == Status.DONE and drive.script.calls == ["analyst"] * 3
+    assert run.status == Status.DONE
+    assert drive.script.calls == HAPPY[: HAPPY.index("architect")]
     assert "**K-3**" in on_branch(run, "KNOWLEDGE_BASE.md")
     assert "**Verdict: go**" in on_branch(run, f"{run.spec_dir}/01-analysis.md")
+    assert "Approved by you on" in on_branch(run, f"{run.spec_dir}/02-story.md")
+    assert "data-testid" in on_branch(run, f"{run.spec_dir}/mockups/filter-bar.html")
 
 
 # --- full auto ---
@@ -234,7 +238,7 @@ def test_full_auto_works_around_an_untidy_repository(start, repo):
     (repo / "app.py").write_text("half finished", encoding="utf-8")
     run = start(None, full_auto=True).advance()
     assert run.status == Status.DONE
-    assert [d.action for d in run.decisions] == ["continue", "skip_checks", "accept"]
+    assert [d.action for d in run.decisions] == ["continue", "skip_checks", "approve", "accept"]
     assert run.skipped_checks == ["test"]
     assert "half finished" not in on_branch(run, "app.py")
     assert (repo / "app.py").read_text("utf-8") == "half finished"
@@ -249,4 +253,4 @@ def test_full_auto_gives_up_at_some_point_and_goes_on_after_your_answer(start):
     assert len(drive.script.calls) == 9  # three turns with three attempts each
     run = drive.decide("retry")
     assert run.status == Status.DONE
-    assert [d.auto for d in run.decisions] == [True, True, False, True]
+    assert [d.auto for d in run.decisions] == [True, True, False, True, True]

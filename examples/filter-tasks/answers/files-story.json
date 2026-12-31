@@ -1,0 +1,96 @@
+{
+  "product": [
+    {
+      "action": "add",
+      "section": "goal",
+      "text": "A todo list that stays easy to read while it grows.",
+      "source": "code",
+      "file": "README.md",
+      "quote": "A tiny todo list: add tasks and mark them done.",
+      "why": "A later feature could turn it into a planning tool."
+    },
+    {
+      "action": "add",
+      "section": "backlog",
+      "text": "Show how many tasks each filter holds.",
+      "source": "own",
+      "why": "It tells whether switching the filter is worth it."
+    },
+    {
+      "action": "add",
+      "section": "not_planned",
+      "text": "Accounts for several people.",
+      "source": "own",
+      "why": "Everybody who opens the page shares one list."
+    }
+  ],
+  "design": [
+    {
+      "action": "add",
+      "section": "typography",
+      "text": "All text uses the system font.",
+      "file": "app.py",
+      "quote": "font-family: system-ui, sans-serif",
+      "why": "A new screen in another font would look foreign."
+    },
+    {
+      "action": "add",
+      "section": "layout",
+      "text": "The page is one narrow column in the middle of the window.",
+      "file": "app.py",
+      "quote": "max-width: 30rem; margin: 2rem auto;",
+      "why": "A wide element would break the page."
+    },
+    {
+      "action": "add",
+      "section": "components",
+      "text": "A finished task is struck through and grey.",
+      "file": "app.py",
+      "quote": "text-decoration: line-through; color: #777;",
+      "why": "Finished tasks have to look the same in every view."
+    }
+  ],
+  "spec": [
+    {
+      "action": "add",
+      "section": "Task list",
+      "text": "The start page lists every task in the order it was added.",
+      "file": "app.py",
+      "quote": "return render(store.all())",
+      "why": "A later view could drop or reorder tasks without anybody noticing."
+    },
+    {
+      "action": "add",
+      "section": "Task list",
+      "text": "The button before a task marks it as done, or as open again.",
+      "file": "app.py",
+      "quote": "store.toggle(task_id)",
+      "why": "Marking can be undone, which a new action must keep."
+    }
+  ],
+  "refreshed_design": [
+    {
+      "action": "update",
+      "id": "D-3",
+      "text": "A finished task is struck through in a darker grey that is easy to read.",
+      "source": "own",
+      "why": "The grey of today is hard to read."
+    },
+    {
+      "action": "add",
+      "section": "components",
+      "text": "Filters are pills in one row, and the chosen one is filled.",
+      "source": "own",
+      "why": "A later filter would otherwise look like a plain link again."
+    },
+    {
+      "action": "add",
+      "section": "colors",
+      "text": "A control that has the keyboard focus shows a blue outline.",
+      "source": "web",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html",
+      "quote": "keyboard focus must be visible",
+      "why": "A new control without it could not be used with a keyboard."
+    }
+  ]
+}

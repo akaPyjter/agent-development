@@ -1,0 +1,11 @@
+{
+  "base": "analysis-final.json",
+  "add": {
+    "verdict": "too_big",
+    "split": [
+      "Show all, open or finished tasks",
+      "Search tasks by their text",
+      "Sort tasks by title"
+    ]
+  }
+}

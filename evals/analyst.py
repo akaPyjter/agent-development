@@ -6,7 +6,8 @@
 
 This asks Claude and uses your plan or your API key. It works on copies of the example app in a
 temporary folder, takes the models from your settings and answers questions with what the Analyst
-recommends. The analysis and the knowledge base of each idea are printed or, with `--out`, saved.
+recommends. A run ends before the Product Owner, so you pay for the Analyst alone. The analysis and
+the knowledge base of each idea are printed or, with `--out`, saved.
 """
 
 from __future__ import annotations
@@ -16,11 +17,15 @@ import os
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from agent_dev import config
+from agent_dev.agents.runner import AgentRequest, AgentResult
 from agent_dev.cli import demo
 from agent_dev.core import engine
+from agent_dev.core.errors import EnvironmentFailure
 from agent_dev.core.models import Decision, Run, Status
 from agent_dev.stages.analysis.contract import AnalysisPass
 from agent_dev.target.workspace import git
@@ -39,6 +44,24 @@ def prepare(folder: Path, changes: list[str]) -> None:
     os.environ["AGENT_DEV_ENV_FILE"] = str(file)
 
 
+@contextmanager
+def stop_before(role: str, runner: str) -> Iterator[None]:
+    """A run stops where it would ask this role. `runner`: the one that the engine uses for it."""
+    original = getattr(engine, runner)
+
+    class Stopping(original):
+        def run(self, request: AgentRequest) -> AgentResult:
+            if request.role.key == role:
+                raise EnvironmentFailure(f"the eval stops before the {request.role.title}")
+            return super().run(request)
+
+    setattr(engine, runner, Stopping)
+    try:
+        yield
+    finally:
+        setattr(engine, runner, original)
+
+
 def analyse(idea: dict[str, str], repo: Path) -> Run:
     demo(str(repo))
     # without commands the start checks have nothing to wait for
@@ -47,7 +70,8 @@ def analyse(idea: dict[str, str], repo: Path) -> Run:
     run = engine.new_run(str(repo), idea["name"], idea["description"].strip(), None)
     store = engine.open_store()
     while True:
-        engine.advance(run.id)
+        with stop_before("product_owner", "ClaudeRunner"):
+            engine.advance(run.id)
         run = store.load(run.id)
         if run.status != Status.WAITING or run.question.kind != "questions":
             return run

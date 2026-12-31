@@ -68,6 +68,9 @@ details { background: var(--panel); border: 1px solid var(--line); border-radius
 summary { cursor: pointer; font-weight: 600; }
 .markdown { overflow-x: auto; }
 figure { margin: .8rem 0; }
+.looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 .8rem; }
+.looks figure { min-width: 0; }
+.looks figure:not(:only-child) iframe { height: 40rem; } /* two looks: enough to compare states */
 figcaption { font-size: .85rem; color: var(--muted); }
 iframe { width: 100%; height: 26rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }

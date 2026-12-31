@@ -19,12 +19,14 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from agent_dev.agents.pages import Pages
 from agent_dev.agents.runner import AgentRequest, AgentResult
 from agent_dev.config import Settings, api_key
 from agent_dev.core.errors import EnvironmentFailure, PlanLimitReached, SessionLost
 
-# These work inside the clone without a permission rule, and are refused outside it. A rule such as
-# "Read" would allow reading anywhere, so the runner never adds one for them.
+# Reading works inside the clone without a permission rule, and is refused outside it. A rule such
+# as "Read" would allow reading anywhere, so the runner never adds one for them. Writing gets a rule
+# for the folders a role may write, and no other.
 FILE_TOOLS = {"Read", "Glob", "Grep", "Write", "Edit"}
 MAX_MESSAGE_BYTES = 32 * 1024 * 1024  # a picture that an agent reads arrives as one message
 UNKNOWN_RESET = timedelta(minutes=30)
@@ -50,6 +52,7 @@ class _Heard:
     on_credits: bool = False
     failure: Exception | None = None
     stderr: deque[str] = field(default_factory=lambda: deque(maxlen=20))
+    pages: Pages | None = None  # for a role that uses the web
 
 
 class ClaudeRunner:
@@ -63,6 +66,8 @@ class ClaudeRunner:
             prompt = Path(folder) / "system-prompt.md"
             prompt.write_text(request.system_prompt, encoding="utf-8")
             heard = _Heard()
+            if "WebFetch" in request.role.tools:
+                heard.pages = Pages(request.pages)
             try:
                 asyncio.run(self._listen(request, self._options(request, prompt, heard), heard))
             except TimeoutError as error:
@@ -77,6 +82,11 @@ class ClaudeRunner:
         from claude_agent_sdk import ClaudeAgentOptions
 
         tools = list(request.role.tools)
+        allowed = [tool for tool in tools if tool not in FILE_TOOLS]
+        if request.role.permission_mode == "dontAsk":
+            # "Edit" rules hold for Write too. One slash: a path inside the working directory
+            folders = (glob.replace("{spec}", request.spec_dir) for glob in request.role.writes)
+            allowed += [f"Edit(/{folder})" for folder in folders]
         return ClaudeAgentOptions(
             model=request.model,
             effort=request.effort,
@@ -84,8 +94,9 @@ class ClaudeRunner:
             cli_path=_claude_code(),
             system_prompt={"type": "file", "path": str(prompt)},
             tools=tools,
-            allowed_tools=[tool for tool in tools if tool not in FILE_TOOLS],
+            allowed_tools=allowed,
             permission_mode=request.role.permission_mode,
+            hooks=heard.pages.hooks() if heard.pages else None,
             output_format={
                 "type": "json_schema",
                 "schema": request.output_model.model_json_schema(),
@@ -168,6 +179,7 @@ def _read(request: AgentRequest, heard: _Heard) -> AgentResult:
         tokens_out=usage.get("output_tokens") or 0,
         cost_usd=result.total_cost_usd or 0.0,
         note="This call was charged to your usage credits" if heard.on_credits else "",
+        pages=tuple(sorted(heard.pages.seen)) if heard.pages else (),
     )
 
 

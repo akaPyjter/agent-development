@@ -11,7 +11,8 @@ from pydantic import BaseModel
 from agent_dev.agents.roles import Role
 
 # work: the author's own job | answer: its reply to the Analyst's challenges
-Part = Literal["work", "answer", "challenge", "review", "knowledge"]
+# knowledge, files: keeping the files of the repository
+Part = Literal["work", "answer", "challenge", "review", "knowledge", "files"]
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class AgentRequest:
     timeout_seconds: int
     feedback: str = ""
     resume: str | None = None  # session to continue
+    pages: tuple[str, ...] = ()  # of the web, that it may open without a search
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class AgentResult:
     tokens_out: int = 0
     cost_usd: float = 0.0  # of the whole session, with the calls before this one
     note: str = ""  # something you should see in the run's events
+    pages: tuple[str, ...] = ()  # of the web, that it may name as a source
 
 
 class AgentRunner(Protocol):

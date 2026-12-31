@@ -1,11 +1,12 @@
 """The roles: what each may use and write, and whether it is connected to Claude yet.
 
 The Analyst appears three times: it analyses the request, challenges the results of the others and
-keeps the knowledge base. Each has a prompt, a model and an effort of its own.
+keeps the knowledge base. The Product Owner appears twice: it writes the story and keeps the
+project files. Each has a prompt, a model and an effort of its own.
 
 `writes` and `never_writes` are globs relative to the clone. `{spec}` is the run's spec folder,
-`{acceptance}` stands for the acceptance test globs from `.agent-dev.toml` and `{knowledge}` for
-KNOWLEDGE_BASE.md. The gates enforce them.
+`{acceptance}` stands for the acceptance test globs from `.agent-dev.toml`, `{knowledge}` for
+KNOWLEDGE_BASE.md and `{project}` for PRODUCT.md, DESIGN.md and SPEC.md. The gates enforce them.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import PurePosixPath
 
 from agent_dev.target.knowledge import is_knowledge_base
 from agent_dev.target.profile import Profile
+from agent_dev.target.project_files import is_project_file
 
 READ = ("Read", "Glob", "Grep")
 EDIT = ("Write", "Edit")
@@ -41,6 +43,9 @@ class Role:
                 elif glob == "{knowledge}":
                     if is_knowledge_base(path):
                         return True
+                elif glob == "{project}":
+                    if is_project_file(path):
+                        return True
                 elif PurePosixPath(path).full_match(glob.replace("{spec}", spec_dir)):
                     return True
             return False
@@ -58,10 +63,12 @@ ROLES: dict[str, Role] = {
             "product_owner",
             "PRODUCT_OWNER",
             "Product Owner",
-            (*READ, *EDIT),
+            (*READ, *EDIT, "WebSearch", "WebFetch"),
             "dontAsk",
             writes=("{spec}/mockups/**",),
+            real=True,
         ),
+        Role("product_files", "PRODUCT_OWNER_FILES", "Product Owner", READ, "dontAsk", real=True),
         Role("architect", "ARCHITECT", "Architect", (*READ, "WebSearch", "WebFetch"), "dontAsk"),
         Role(
             "developer",
@@ -74,6 +81,7 @@ ROLES: dict[str, Role] = {
                 "{acceptance}",
                 "{spec}/**",
                 "{knowledge}",
+                "{project}",
                 ".agent-dev.toml",
                 ".agent-dev/**",
                 ".claude/**",
@@ -87,7 +95,7 @@ ROLES: dict[str, Role] = {
             "auto",
             writes=("{acceptance}", "{spec}/screenshots/**"),
         ),
-        Role("story_reviewer", "STORY_REVIEWER", "Story reviewer", READ, "dontAsk"),
+        Role("story_reviewer", "STORY_REVIEWER", "Story reviewer", READ, "dontAsk", real=True),
         Role("design_reviewer", "DESIGN_REVIEWER", "Design reviewer", READ, "dontAsk"),
         Role("code_reviewer", "CODE_REVIEWER", "Code reviewer", READ, "dontAsk"),
     )

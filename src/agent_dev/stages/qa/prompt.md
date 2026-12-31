@@ -5,7 +5,8 @@ You get the story, the design, the diff and the address of the running applicati
 acceptance tests from the criteria before you judge the code:
 - in the acceptance test folder named in your task,
 - with the criterion number in each test name, for example `test_ac_2_...`, so the pipeline can
-  connect results to criteria,
+  connect results to criteria. A test that was there before proves nothing here: its number belongs
+  to a criterion of an earlier story,
 - against the running application (`AGENT_DEV_URL`), each test creating the data it needs,
 - selecting elements by `data-testid`, waiting for conditions instead of sleeping.
 

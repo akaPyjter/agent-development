@@ -1,6 +1,7 @@
 {% from "_gate.md.j2" import gate_table %}
 {% from "_review.md.j2" import review_list %}
 {% from "_decisions.md.j2" import decision_list %}
+{% from "_knowledge.md.j2" import project_report %}
 {% set sent_back = last.decisions | selectattr("action", "equalto", "send_back") | list %}
 # Delivery: {{ run.feature }}
 
@@ -38,6 +39,12 @@ Acceptance tests, with the application running and `AGENT_DEV_URL` set to its ad
 - `{{ path }}` ({{ {"A": "added", "M": "changed", "D": "removed"}.get(status, status) }})
 {% endfor %}
 
+{% if project.files %}
+## Project files
+
+{{ project_report(project) }}
+
+{% endif %}
 ## Gates
 
 | Gate | Stage | Turn | Result |

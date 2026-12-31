@@ -1,6 +1,6 @@
 {% macro knowledge_report(report) %}
 {% if report.created %}
-`KNOWLEDGE_BASE.md` did not exist and was created.
+`{{ report.file }}` did not exist and was created.
 
 {% endif %}
 {% for line in report.applied %}
@@ -14,4 +14,12 @@ Left out, because the source or the change did not check out:
 - {{ line }}
 {% endfor %}
 {% endif %}
+{% endmacro %}
+{% macro project_report(report) %}
+{% for file in report.files %}
+**{{ file.file }}**
+
+{{ knowledge_report(file) }}
+
+{% endfor %}
 {% endmacro %}

@@ -63,9 +63,9 @@
 {% endif %}
 
 {# on another step only a pointer to the question, so the step itself stays in view #}
-{% if not read_only and run.question and not sent and selected and selected != run.step %}
+{% if asking and selected and selected != run.step %}
 <p class="notice warning">Waiting for you: <a href="/runs/{{ run.id }}">{{ run.question.title }}</a></p>
-{% elif not read_only and run.question and not sent %}
+{% elif asking %}
 <section class="question" data-testid="question">
   <h2>{{ run.question.title }}</h2>
   {% if run.full_auto %}<p class="hint">Full auto gets no further here, so this one is up to you.</p>{% endif %}
@@ -137,11 +137,15 @@
 {% if mockups %}
 <details {{ "open" if selected or run.step == "approval" }}>
   <summary>Mockups ({{ mockups | length }})</summary>
-  {% for name in mockups %}
-  <figure>
-    <figcaption><a href="/runs/{{ run.id }}/mockups/{{ name }}">{{ name }}</a></figcaption>
-    <iframe sandbox="" src="/runs/{{ run.id }}/mockups/{{ name }}" title="{{ name }}"></iframe>
-  </figure>
+  {% for name, looks in mockups %}
+  <div class="looks">
+    {% for look, path in looks %}
+    <figure>
+      <figcaption><a href="/runs/{{ run.id }}/mockups/{{ path }}">{{ name }}</a>{% if look %}: {{ look }} look{% endif %}</figcaption>
+      <iframe sandbox="" src="/runs/{{ run.id }}/mockups/{{ path }}" title="{{ path }}"></iframe>
+    </figure>
+    {% endfor %}
+  </div>
   {% endfor %}
 </details>
 {% endif %}

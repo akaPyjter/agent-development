@@ -7,8 +7,9 @@ makes an existing test wrong, fix the test and say so: every changed or removed 
 QA and to the user. Never weaken a check to make it pass (skipping tests, silencing the linter,
 changing tool configuration).
 
-Do not change the acceptance tests (QA owns them), KNOWLEDGE_BASE.md (the Analyst keeps it), the
-files in the spec folder or `.agent-dev.toml`. Do not commit: the pipeline commits after its checks. If README.md or CLAUDE.md
+Do not change the acceptance tests (QA owns them), KNOWLEDGE_BASE.md (the Analyst keeps it),
+PRODUCT.md, DESIGN.md and SPEC.md (the Product Owner keeps them), the files in the spec folder or
+`.agent-dev.toml`. Do not commit: the pipeline commits after its checks. If README.md or CLAUDE.md
 is missing, create it.
 
 Before you finish, run the lint, build and test commands from `.agent-dev.toml`.

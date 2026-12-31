@@ -26,6 +26,7 @@ class Outcome:
     result: str
     detail: str = ""
     fields: tuple[AnswerField, ...] = ()  # what you are asked, one answer each
+    two_looks: bool = False  # the story has two sets of mockups to choose from
 
 
 @dataclass
@@ -41,6 +42,7 @@ class Move:
     dirty_ok: bool = False
     skip_failing: bool = False
     approve_story: bool = False
+    look: str = ""  # of the mockups you chose when you approved
     accept_bugs: bool = False
     accept: bool = False
 
@@ -245,14 +247,18 @@ def after_step(run: Run, outcome: Outcome) -> Move:
             )
         case Step.STORY, "done":
             version = run.iterations.get("story", 1)
+            approve = Option(action="approve", label=f"Approve version {version}", style="primary")
+            choices = [approve]
+            if outcome.two_looks:
+                approve.label += ", current look"
+                refreshed = f"Approve version {version}, refreshed look"
+                choices.append(Option(action="approve_refreshed", label=refreshed))
+            changes = Option(action="changes", label="Send back with comments", text="required")
             return _ask(
                 Step.APPROVAL,
                 "approval",
                 f"Approve story version {version}?",
-                [
-                    Option(action="approve", label=f"Approve version {version}", style="primary"),
-                    Option(action="changes", label="Send back with comments", text="required"),
-                ],
+                [*choices, changes],
                 detail,
             )
         case Step.TECH_DESIGN, "ready":
@@ -350,8 +356,11 @@ def after_decision(run: Run, action: str, text: str, max_rounds: int, max_calls:
             return Move(Step.ANALYSIS, feedback={"analysis": text or BUILD_ANYWAY})
         case "analysis", "first_part":
             return Move(Step.STORY)
-        case "approval", "approve":
-            return Move(Step.TECH_DESIGN, approve_story=True)
+        case "approval", ("approve" | "approve_refreshed"):
+            look = ""
+            if any(option.action == "approve_refreshed" for option in run.question.options):
+                look = "refreshed" if action == "approve_refreshed" else "current"
+            return Move(Step.TECH_DESIGN, approve_story=True, look=look)
         case "approval", "changes":
             return Move(Step.STORY, feedback={"story": text})
         case "design_change", "back_to_po":

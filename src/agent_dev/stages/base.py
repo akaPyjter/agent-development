@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,15 +19,18 @@ from agent_dev.config import Settings, load_settings
 from agent_dev.core.flow import Outcome
 from agent_dev.core.models import Challenges, DecisionRecord, GateResult, Review, Run
 from agent_dev.core.store import Store
-from agent_dev.target import knowledge
-from agent_dev.target.evidence import is_quoted
-from agent_dev.target.knowledge import KnowledgeChange, KnowledgeReport
+from agent_dev.target import knowledge, project_files
+from agent_dev.target.evidence import addresses, is_quoted
+from agent_dev.target.knowledge import KnowledgeChange, KnowledgeReport, KnowledgeUpdate
 from agent_dev.target.profile import Profile
 from agent_dev.target.workspace import changed_files, diff, drop_noise
 
 SHARED_TEMPLATES = Path(__file__).parent / "_shared"
 MAX_DIFF_CHARS = 60_000
 Model = TypeVar("Model", bound=BaseModel)
+# how a stage asks an agent while it keeps files: role, part of the turn, system prompt, task,
+# form of the answer and what the call is for
+Ask = Callable[[str, str, str, str, type[BaseModel], str], Any]
 
 
 def _cell(value: object) -> str:
@@ -90,6 +93,14 @@ class StageContext:
         changes.pop(f"{self.run.spec_dir}/{stage_document}", None)
         return changes
 
+    def user_words(self) -> str:
+        """All that the user wrote in this run: what a source `user` may quote."""
+        said = [self.run.description]
+        for decision in self.run.decisions:
+            if not decision.auto:  # what full auto chose, nobody has said
+                said += [decision.text, *decision.answers.values()]
+        return "\n".join(said)
+
     def clean_up_after_checks(self, changes: dict[str, str], stage_document: str) -> None:
         """Undo what commands of the repository left behind.
 
@@ -121,7 +132,7 @@ class Turn:
     review: Review | None
     decisions: list[DecisionRecord]
     challenges: Challenges | None
-    knowledge: KnowledgeReport | None
+    knowledge: Any  # what came of keeping files, a `report_model` of the stage
 
 
 class Stage:
@@ -129,6 +140,7 @@ class Stage:
     role: str | None = None  # None: the stage has no author, only checks and a reviewer
     reviewer: str | None = None
     output_model: type[BaseModel] | None = None  # how the result is kept
+    report_model: type[BaseModel] = KnowledgeReport  # what `keep` saves
     gate_id: str
     document: str  # file name in the run's spec folder
 
@@ -146,6 +158,14 @@ class Stage:
         """What this turn is about. The engine adds feedback and gate failures to it."""
         raise NotImplementedError
 
+    def known_pages(self, ctx: StageContext) -> set[str]:
+        """Pages of the web that the author may open and name as a source without a search.
+
+        Those in your own words, and no others: feedback and gate messages repeat what agents
+        wrote, and an address that one of them made up must not become a known page that way.
+        """
+        return addresses(ctx.user_words())
+
     def collect(self, ctx: StageContext, answer: BaseModel, model: str) -> BaseModel:
         """Turn what the author returned into what is kept (`output_model`)."""
         return answer
@@ -154,6 +174,9 @@ class Stage:
     def environment(self, ctx: StageContext) -> Iterator[str]:
         """Anything that must run while the author works. Yields text to add to the task."""
         yield ""
+
+    def review_prompt(self) -> str:
+        return self.prompt("review.md")
 
     def review_task(self, ctx: StageContext) -> str:
         return f"Review `{ctx.run.spec_dir}/{self.document}`."
@@ -171,7 +194,7 @@ class Stage:
 
     def challenge_task(self, ctx: StageContext) -> str:
         document = f"The result to challenge is `{ctx.run.spec_dir}/{self.document}`."
-        return "\n\n".join([feature_brief(ctx), document])
+        return "\n\n".join([feature_brief(ctx, ("product", "spec")), document])
 
     # KNOWLEDGE_BASE.md: either the result brings changes along, or the Analyst is asked for them.
 
@@ -181,6 +204,31 @@ class Stage:
     def knowledge_task(self, ctx: StageContext, output: Any) -> str:
         """What the Analyst needs for that. Empty: this result does not call for an update."""
         return ""
+
+    def keep(self, ctx: StageContext, output: Any, iteration: int, ask: Ask) -> str:
+        """Bring files of the repository up to date once the result is checked.
+
+        Makes at most one agent call. Returns what to report, or an empty string.
+        """
+        changes = self.knowledge_changes(output)
+        if task := self.knowledge_task(ctx, output):
+            prompt, form = self.prompt("knowledge.md"), KnowledgeUpdate
+            label = "keeps the knowledge base"
+            changes = ask("knowledge", "knowledge", prompt, task, form, label).changes
+        if not changes:
+            return ""
+        report = knowledge.update(ctx.clone, changes, ctx.user_words())
+        ctx.store.save_output(ctx.run.id, f"knowledge-{self.key}", iteration, report)
+        return (
+            f"{knowledge.FILE_NAME}: {len(report.applied)} change(s), "
+            f"{len(report.refused)} left out"
+        )
+
+    def settle(self, ctx: StageContext, iteration: int, look: str) -> None:
+        """You approved the result of this stage. `look`: the mockups you chose, if you did.
+
+        When a worker is stopped before your decision is saved, this happens again.
+        """
 
     def outcome(self, ctx: StageContext, output: Any, gate: GateResult) -> Outcome:
         raise NotImplementedError
@@ -203,7 +251,7 @@ class Stage:
                     ctx.output(f"review-{self.key}", number, Review),
                     decisions,
                     ctx.output(f"challenge-{self.key}", number, Challenges),
-                    ctx.output(f"knowledge-{self.key}", number, KnowledgeReport),
+                    ctx.output(f"knowledge-{self.key}", number, self.report_model),
                 )
             )
         return turns
@@ -220,21 +268,25 @@ class Stage:
         path.write_text(self.render(ctx, upto), encoding="utf-8", newline="\n")
 
 
-def feature_brief(ctx: StageContext) -> str:
+def feature_brief(ctx: StageContext, files: tuple[str, ...] = ()) -> str:
+    """What every task begins with. `files` are the project files that concern the role."""
     run = ctx.run
     parts = [
         f"# Feature: {run.feature}",
         f"The user's description:\n\n{run.description}",
         "Your working directory is a clone of the target repository.",
         knowledge.pointer(ctx.clone),
+        *project_files.pointers(ctx.clone, files),
     ]
     return "\n\n".join(filter(None, parts))
 
 
 def feature_diff(ctx: StageContext) -> str:
-    """Everything the feature changed so far, without its own documents."""
-    known = knowledge.find(ctx.clone)
-    exclude = [ctx.run.spec_dir, known.name if known else knowledge.FILE_NAME]
+    """Everything the feature changed so far, without its own documents and the kept files."""
+    exclude = [ctx.run.spec_dir]
+    for kept in (knowledge.FILE, *project_files.FILES.values()):
+        path = kept.find(ctx.clone)
+        exclude.append(path.name if path else kept.name)
     text = diff(ctx.clone, ctx.run.base_commit, exclude)
     if len(text) > MAX_DIFF_CHARS:
         text = text[:MAX_DIFF_CHARS] + "\n... (cut: read the changed files for the rest)"

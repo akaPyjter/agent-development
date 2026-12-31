@@ -51,8 +51,7 @@ from agent_dev.core.store import Store
 from agent_dev.paths import EXAMPLES_DIR
 from agent_dev.stages import STAGES, challenges
 from agent_dev.stages.base import Stage, StageContext, check_findings
-from agent_dev.target import history, knowledge
-from agent_dev.target.knowledge import KnowledgeUpdate
+from agent_dev.target import history
 from agent_dev.target.profile import load_profile
 from agent_dev.target.workspace import (
     changed_files,
@@ -141,15 +140,19 @@ class Pipeline:
 
     def advance(self) -> None:
         if self.run.status in (Status.PAUSED, Status.FAILED):
-            self.run.status, self.run.message, self.run.resume_at = Status.RUNNING, "", None
+            # a question that is still open: your decision could not be carried out
+            status = Status.WAITING if self.run.question else Status.RUNNING
+            self.run.status, self.run.message, self.run.resume_at = status, "", None
             self.store.save(self.run)
             self.event(f"Resumed at step {self.run.step}")
         elif self.run.status == Status.RUNNING and self.run.checkpoint:
             self.event("The last worker stopped in the middle of a step; going on from there")
 
         while self.run.status not in FINAL_STATUSES:
-            if self.run.status == Status.WAITING:
-                if decision := self.store.next_decision(self.run):
+            try:
+                if self.run.status != Status.WAITING:
+                    self.step()
+                elif decision := self.store.next_decision(self.run):
                     self.decide(decision)
                 elif reply := automatic_reply(self.run):
                     question = self.run.question.id
@@ -157,9 +160,6 @@ class Pipeline:
                     self.decide(instead, reply)
                 else:
                     return
-                continue
-            try:
-                self.step()
             except CallLimitReached:
                 self.apply(calls_limit_reached(self.run, load_settings().max_agent_calls))
             except PlanLimitReached as limit:
@@ -223,7 +223,19 @@ class Pipeline:
         self.apply(after_step(self.run, outcome))
 
     def decide(self, decision: Decision, auto: Reply | None = None) -> None:
-        """Go on with your decision, or with what full auto replies in your place."""
+        """Go on with your decision, or with what full auto replies in your place.
+
+        The run is saved last. Whatever stops this on the way leaves the question open, and the
+        same decision is carried out again from its beginning.
+        """
+        before = self.run.model_copy(deep=True)
+        try:
+            self.carry_out(decision, auto)
+        except BaseException:
+            self.run = before
+            raise
+
+    def carry_out(self, decision: Decision, auto: Reply | None) -> None:
         run, question = self.run, self.run.question
         stage_key = _stage_of(run.step)
         option = next(o for o in question.options if o.action == decision.action)
@@ -254,14 +266,30 @@ class Pipeline:
             settings.max_dev_qa_rounds,
             settings.max_agent_calls,
         )
-        self.apply(move)
         if question.kind in RECORDED_IN_DOCUMENT and decision.action not in ("abandon", "accept"):
+            reset_to(self.clone, "HEAD")  # an earlier try may have stopped half way
             ctx = StageContext(run, self.store, load_profile(self.clone))
+            if move.approve_story:
+                STAGES["story"].settle(ctx, run.iterations["story"], move.look)
+            self.take(move)
             STAGES[stage_key].write(ctx, run.iterations[stage_key])
             whose = "full auto" if auto else "your"
             commit_all(self.clone, f"agent-dev: {whose} decision on {stage_key} (run {run.id})")
+        else:
+            self.take(move)
+        self.save()
 
     def apply(self, move: Move) -> None:
+        self.take(move)
+        self.save()
+
+    def save(self) -> None:
+        self.store.save(self.run)
+        if self.run.status == Status.WAITING and not automatic_reply(self.run):
+            self.event(f"Waiting for you: {self.run.question.title}")
+
+    def take(self, move: Move) -> None:
+        """Change the run as the move says, without saving it."""
         run = self.run
         run.step, run.status, run.message = move.step, move.status, move.message
         if move.question:
@@ -281,11 +309,9 @@ class Pipeline:
             run.skipped_checks = sorted({*run.skipped_checks, *failing})
         if move.approve_story:
             run.approved_story, run.approved_at = run.iterations["story"], now()
+        run.look = move.look or run.look
         if move.accept:
             run.accepted_at = now()
-        self.store.save(run)
-        if run.status == Status.WAITING and not automatic_reply(run):
-            self.event(f"Waiting for you: {run.question.title}")
 
     # --- agent stages ---
 
@@ -339,6 +365,7 @@ class Pipeline:
         job = stage.assignment(ctx)
         before = self.result(stage, iteration)
         feedback = run.feedback.get(stage.key, "")
+        progress.pages = sorted({*progress.pages, *stage.known_pages(ctx)})
         with stage.environment(ctx) as extra:
 
             def ask(session: str | None) -> AgentResult:
@@ -376,6 +403,7 @@ class Pipeline:
             kept = stage.collect(ctx, answer, result.model or job.model)
             self.store.save_output(run.id, stage.key, iteration, kept)
         progress.session, progress.session_cost = result.session_id, result.cost_usd
+        progress.pages = sorted({*progress.pages, *result.pages})
         return Phase.GATE
 
     def gate(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
@@ -473,7 +501,7 @@ class Pipeline:
             stage,
             "review",
             iteration,
-            system_prompt=stage.prompt("review.md"),
+            system_prompt=stage.review_prompt(),
             task=stage.review_task(ctx),
             output_model=Review,
         )
@@ -490,32 +518,29 @@ class Pipeline:
         return Phase.KNOWLEDGE
 
     def update_knowledge(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
-        """KNOWLEDGE_BASE.md: an agent proposes the changes, and only code writes them."""
-        run, role = self.run, ROLES["knowledge"]
-        output = self.result(stage, iteration)
-        changes = stage.knowledge_changes(output)
-        if task := stage.knowledge_task(ctx, output):
-            changes = self.call(
-                role.key,
+        """The files of the repository that the stage keeps: agents propose, only code writes."""
+
+        def ask(
+            role: str,
+            part: Part,
+            system_prompt: str,
+            task: str,
+            output_model: type[BaseModel],
+            label: str,
+        ) -> BaseModel:
+            return self.call(
+                role,
                 stage,
-                "knowledge",
+                part,
                 iteration,
-                system_prompt=stage.prompt("knowledge.md"),
+                system_prompt=system_prompt,
                 task=task,
-                output_model=KnowledgeUpdate,
-                label="keeps the knowledge base",
-            ).output.changes
-        if changes:
-            said = [run.description]
-            for decision in run.decisions:
-                if not decision.auto:  # what full auto chose, nobody has said
-                    said += [decision.text, *decision.answers.values()]
-            report = knowledge.update(ctx.clone, changes, "\n".join(said))
-            self.store.save_output(run.id, f"knowledge-{stage.key}", iteration, report)
-            self.event(
-                f"{knowledge.FILE_NAME}: {len(report.applied)} change(s), "
-                f"{len(report.refused)} left out"
-            )
+                output_model=output_model,
+                label=label,
+            ).output
+
+        if done := stage.keep(ctx, self.result(stage, iteration), iteration, ask):
+            self.event(done)
         return Phase.FINISH
 
     def finish(self, ctx: StageContext, stage: Stage, iteration: int) -> Outcome:
@@ -585,6 +610,7 @@ class Pipeline:
             timeout_seconds=settings.agent_timeout_seconds,
             feedback=feedback,
             resume=resume,
+            pages=tuple(run.progress.pages),
         )
         purpose = ", ".join(
             filter(

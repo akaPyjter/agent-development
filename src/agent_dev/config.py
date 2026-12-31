@@ -70,6 +70,12 @@ JOBS = (
         model="claude-sonnet-5-6",
     ),
     Job("PRODUCT_OWNER", "Product Owner"),
+    Job(
+        "PRODUCT_OWNER_FILES",
+        "Product Owner: project files",
+        model="claude-sonnet-5-6",
+        help="Keeps PRODUCT.md, DESIGN.md and SPEC.md of the target repository",
+    ),
     Job("ARCHITECT", "Architect"),
     Job("DEVELOPER", "Developer"),
     Job("QA", "QA"),
