@@ -131,9 +131,11 @@ def _copy_stage_files(source: Path, folder: Path, scrub: Scrub) -> None:
             shutil.copyfile(path, target)
         copied.add(target)
     for name in ("mockups", "screenshots"):  # a later version may have dropped some
-        for old in (folder / name).glob("*"):
+        for old in sorted((folder / name).rglob("*"), reverse=True):  # files before their folder
             if old.is_file() and old not in copied:
                 old.unlink()
+            elif old.is_dir() and not any(old.iterdir()):
+                old.rmdir()
 
 
 def _update_patch(run: Run, clone: Path, folder: Path) -> None:

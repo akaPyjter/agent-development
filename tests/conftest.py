@@ -32,9 +32,9 @@ reference_feature = "filter-tasks"
 ACCEPTANCE = """
 import re, sys
 from pathlib import Path
-names = [n for f in Path("tests/acceptance").glob("test_*.py")
-         for n in re.findall(r"def (test_\\w+)", f.read_text(encoding="utf-8"))]
-cases = "".join(f'<testcase classname="a" name="{n}"/>' for n in names)
+cases = "".join(f'<testcase classname="{f.stem}" name="{n}"/>'
+                for f in Path("tests/acceptance").glob("test_*.py")
+                for n in re.findall(r"def (test_\\w+)", f.read_text(encoding="utf-8")))
 Path(sys.argv[1]).write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
 """
 DESCRIPTION = (

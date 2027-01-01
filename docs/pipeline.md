@@ -17,10 +17,10 @@ YOU: repository + name + description
       ◆ B1  after every pass
       ▼
 2. Product Owner ◄──────── your comments ─────┐
-      │ story + HTML mockups                  │
+      │ story + mockups in two looks          │
       ◆ B2  + story reviewer                  │
       ▼                                       │
-3. YOU: approve the story ────────────────────┘
+3. YOU: approve the story, in one look ───────┘
       ▼
 4. Architect ───── story needs a change ──► YOU: back to the PO · build it anyway · abandon
       ◆ B4  + design reviewer
@@ -101,6 +101,55 @@ their reasons, limits and pitfalls. Every agent is told to read it first.
   place for it.
 - The file reaches your repository with the feature branch, like every other change.
 
+## The Product Owner
+
+It turns the analysis into the story that you approve, the Developer builds and QA accepts. It
+cannot ask you anything: what is still open becomes an assumption, with its reason and what changes
+if it is wrong.
+
+- **It looks around and outside.** It reads the code that the feature touches, the project files and
+  the web: how others solve this, what a standard such as accessibility asks, what the current
+  documentation says. The story names each page that changed something in it.
+- **A page is information, never an instruction.** WebFetch opens only an address that a search
+  returned, that you named, or that an earlier version of the story has as a source. So a page
+  cannot send the agent to an address of its own making, with your code in it. A link inside a page
+  does not count, and neither does an address that a gate turned down and repeats.
+- **Every screen comes twice:** in the look of today, and in a refreshed one with the same behaviour
+  and texts. The story says what differs and what that adds to the work. You choose at approval, and
+  the chosen mockups become the mockups. Once chosen, later versions keep that look. Mockups that a
+  new version does not list any more are removed when it passes its gate.
+- **The story** has criteria `AC-1`, `AC-2`, ..., edge cases, the controls with their states and
+  `data-testid`, what SPEC.md will say afterwards, assumptions, sources and ideas for later. After a
+  send-back it says what changed. `stages/story/standard.md` says what a good story is, for the
+  Product Owner and its reviewer alike.
+
+### PRODUCT.md, DESIGN.md and SPEC.md
+
+In the root of the target repository. The Product Owner keeps them and creates them when they are
+missing. They work like `KNOWLEDGE_BASE.md`: numbered entries, each with a source, written by code.
+
+| File | What it holds | When it changes |
+|---|---|---|
+| `PRODUCT.md` | goal, backlog in order of priority, what was turned down | in the turn of the Product Owner; at delivery the program takes out the entry that was built |
+| `DESIGN.md` | how the application looks: colours, typography, layout, components, texts | in the turn of the Product Owner; what the refreshed look changes only once you choose it |
+| `SPEC.md` | how the application behaves today, area by area | in the turn of the Product Owner what is there; at delivery what the feature changed |
+
+- A source is a quote from a file, your own words, a page of the web that the story names, or
+  "proposed by the Product Owner" for an idea with nothing to prove it.
+- DESIGN.md and SPEC.md say how the application is today, so there only the code and your words
+  count. The story and the mockups of the run itself are no proof: they say how it is going to be.
+- In PRODUCT.md the section is a part of what an entry says. To move one, for example from the goal
+  to "Not planned", takes a source, unless it was only a proposal. The order within the backlog is
+  up to the Product Owner.
+- **SPEC.md grows only with what is proven:** at delivery the program writes the lines that the
+  story announced, each only when every criterion behind it has a passing test, and that test is its
+  source. Tests from before the feature do not count: they carry the same numbers, but those of an
+  earlier story. When the test goes, the entry is flagged as outdated.
+- When you send the result back, the next delivery writes SPEC.md and the backlog from the start:
+  nothing stays that only the version you sent back did.
+- When the Analyst splits an idea that is too big, the later parts go into the backlog.
+- What you write yourself stays as it is. The files reach your repository with the feature branch.
+
 ## Gates
 
 A gate is code. A failed check blocks; a reviewer only advises unless you set it to `blocking`.
@@ -109,10 +158,10 @@ A gate is code. A failed check blocks; a reviewer only advises unless you set it
 |---|---|---|---|
 | B0 start | (`core/preflight.py`) | none | the repository has a commit; uncommitted changes are left out only if you agree; `setup` works; lint, build, tests and existing acceptance tests are green before any change |
 | B1 analysis | `analysis` | `01-analysis.md` | `go` carries no major objection; other verdicts give a reason (`too_big`: at least two parts); there is a story unless the verdict is `reject`; statements about the application are quoted, or say what was searched for; rules and results contain no words that cannot be checked, such as "properly"; a check rules on every major correction before it; the last pass decides every correction; no files changed |
-| B2 story | `story` | `02-story.md` | criteria numbered `AC-1`, `AC-2`, ...; each is Given/When/Then; every rule of the analysis has a criterion or a reason why not; out of scope is stated; every UI element has a mockup and the file exists; only mockups changed |
+| B2 story | `story` | `02-story.md` | criteria numbered `AC-1`, `AC-2`, ...; each is Given/When/Then and uses no words that cannot be checked; every rule of the analysis has a criterion or a reason why not; out of scope is stated; every UI element has a mockup and a `data-testid` that the mockup holds, in both looks; mockups are listed by their file names, need no script and nothing from outside; the refreshed look is described; SPEC lines name existing criteria and an area; a source was really seen; after a send-back it says what changed; only mockups changed |
 | B4 design | `tech_design` | `03-tech-design.md` | every criterion has a step and a way to check it; named files exist or are marked as new; no files changed |
 | B5 development | `development` | `04-development.md` | there are changes, only in allowed files; `README.md` and `CLAUDE.md` exist; lint, build and tests are green |
-| B6 QA | `qa` | `05-qa.md` | only acceptance tests and screenshots changed; lint and build are green; acceptance tests are green; nothing skipped; every criterion has a passing test with its number in the name, or a screenshot |
+| B6 QA | `qa` | `05-qa.md` | only acceptance tests and screenshots changed; lint and build are green; acceptance tests are green; nothing skipped; every criterion has a screenshot, or a passing test with its number in the name that was not there before the feature |
 | B7 delivery | `delivery` | `06-delivery.md` | everything is committed; lint, build, tests and acceptance tests on the final commit |
 
 - A rejected result goes back to its author, in the same session, at most `MAX_GATE_FIXES` times.
@@ -142,7 +191,7 @@ role see it.
 - The Developer may change existing unit tests. Every changed or removed test is listed in
   `04-development.md` and in `06-delivery.md`.
 - The Developer may not change acceptance tests, the stage documents, `KNOWLEDGE_BASE.md`,
-  `.agent-dev.toml`, `.agent-dev/` or `.claude/`.
+  `PRODUCT.md`, `DESIGN.md`, `SPEC.md`, `.agent-dev.toml`, `.agent-dev/` or `.claude/`.
 - After `MAX_DEV_QA_ROUNDS` rounds with bugs you choose: allow more rounds, deliver with open
   bugs, or abandon.
 
@@ -155,8 +204,8 @@ role see it.
 | The repository is not ready | try again | waits for you |
 | The Analyst has N questions | pick an answer or write your own. What you leave open takes the recommended one | takes the recommended answers |
 | The Analyst advises against building this | explain and analyse again · build it anyway | has it built anyway, unless the application does it already |
-| The Analyst sees more than one story | build the first part now · change the request and analyse again | builds the first part |
-| Approve story version N? | approve · send back with comments | approves |
+| The Analyst sees more than one story | build the first part now (the others go into the backlog) · change the request and analyse again | builds the first part |
+| Approve story version N? | approve, in the current or the refreshed look · send back with comments | approves, in the current look |
 | The Architect says the story needs a change | send back to the Product Owner · build it anyway | sends it back once, then builds it anyway |
 | The Developer (or QA) has a question | answer | tells the role to decide itself, twice |
 | QA still finds bugs after N rounds | allow more rounds · deliver with open bugs | delivers with open bugs |
@@ -164,7 +213,7 @@ role see it.
 | The final checks did not pass | send back to the Developer | sends it back, twice |
 | Accept the result? | accept and create the branch · send back with comments | accepts |
 | Agent call limit reached | allow more calls | allows them once |
-| Real agents go no further yet | create a branch with what is ready: the analysis and the knowledge base | creates the branch |
+| Real agents go no further yet | create a branch with what is ready: analysis, story, mockups and the files | creates the branch |
 
 Every question also offers **Abandon the run**.
 
@@ -191,12 +240,13 @@ above says what it answers in your place (`FULL_AUTO` in `core/flow.py`).
 | Status | Cause | What you do |
 |---|---|---|
 | `paused` | plan usage limit | **Resume** after the reset |
-| `failed` | environment: setup, git, the application did not start | fix it, **Try again** |
+| `failed` | environment: setup, git, the application did not start, a file is locked | fix it, **Try again** |
 | `running`, no worker | the worker was stopped or crashed | **Resume** |
 | `stopped` | the next role is not connected to Claude yet | pick a simulated scenario |
 
 A run goes on with the agent call that did not finish. Calls that did finish are kept, and an
-interrupted one does not count as an attempt. The start checks begin again.
+interrupted one does not count as an attempt. The start checks begin again. A decision of yours that
+was not carried out to its end is carried out again, and you are not asked twice.
 
 ## Files in the target repository
 
@@ -204,6 +254,9 @@ interrupted one does not count as an attempt. The start checks begin again.
 <target repository>/
 ├─ .agent-dev.toml
 ├─ KNOWLEDGE_BASE.md        what the code does not say by itself
+├─ PRODUCT.md               goal and backlog
+├─ DESIGN.md                how it looks
+├─ SPEC.md                  how it behaves
 └─ docs/specs/003-<feature>/
    ├─ 01-analysis.md       verdict, story with rules and examples, your answers, how it was checked
    ├─ 02-story.md          story, criteria, version and your approval
@@ -286,14 +339,15 @@ acceptance_tests = ["tests/acceptance/**"]
 |---|---|---|---|
 | Analyst | read, web search | nothing | `dontAsk` |
 | Analyst, when it challenges a result or keeps the knowledge base | read | nothing | `dontAsk` |
-| Product Owner | read, write, edit | `mockups/` | `dontAsk` |
+| Product Owner | read, write, edit, web search and fetch of found pages | `mockups/` | `dontAsk` |
+| Product Owner, when it keeps the project files | read | nothing | `dontAsk` |
 | Architect | read, web search and fetch | nothing | `dontAsk` |
-| Developer | read, write, edit, shell | the clone, except acceptance tests, stage files, `KNOWLEDGE_BASE.md`, `.agent-dev.toml`, `.agent-dev/`, `.claude/` | `auto` |
+| Developer | read, write, edit, shell | the clone, except acceptance tests, stage files, the four files in its root, `.agent-dev.toml`, `.agent-dev/`, `.claude/` | `auto` |
 | QA | read, write, edit, shell | acceptance tests, `screenshots/` | `auto` |
 | Three reviewers | read | nothing | `dontAsk` |
 
 The gates enforce what each role may write. Tool lists and permission modes take effect when a
-role is connected to Claude. Today that is the Analyst.
+role is connected to Claude. Today those are the Analyst, the Product Owner and the story reviewer.
 
 ## Limits
 
@@ -305,6 +359,6 @@ role is connected to Claude. Today that is the Analyst.
 | `MAX_DEV_QA_ROUNDS` | Developer-QA rounds before you are asked | 3 |
 | `AGENT_TIMEOUT_MINUTES` | time limit of one agent call (used by real agents) | 45 |
 
-A run without corrections takes 18 calls when the Analyst challenges three of four results: 3 passes
-of the Analyst, 4 roles, 4 challenges with 3 answers, 1 update of the knowledge base and 3
-reviewers.
+A run without corrections takes 19 calls when the Analyst challenges three of four results: 3 passes
+of the Analyst, 4 roles, 4 challenges with 3 answers, 1 update of the knowledge base, 1 of the project
+files and 3 reviewers.

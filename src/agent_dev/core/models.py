@@ -117,6 +117,12 @@ class GateResult(BaseModel):
         self.checks.append(Check(name=name, status="pass" if ok else "fail", detail=detail))
 
 
+class EarlierTests(BaseModel):
+    """The acceptance tests that were there before the feature, as `CaseResult.test` names them."""
+
+    tests: list[str] = []
+
+
 class Finding(BaseModel):
     severity: Literal["high", "medium", "low"]
     file: str
@@ -198,7 +204,7 @@ class Phase(StrEnum):
     GATE = "gate"  # code checks the result
     CHALLENGE = "challenge"  # the Analyst questions it, once per stage
     REVIEW = "review"  # an independent reviewer reads it
-    KNOWLEDGE = "knowledge"  # the Analyst brings KNOWLEDGE_BASE.md up to date
+    KNOWLEDGE = "knowledge"  # the files that the stage keeps in the repository
     FINISH = "finish"
 
 
@@ -211,6 +217,7 @@ class Progress(BaseModel):
     session_cost: float = 0.0
     note: str = ""  # what the author has to react to
     answering: bool = False  # the note holds challenges
+    pages: list[str] = []  # of the web, that the author may open and name as a source
     snapshot: str | None = None  # the clone after the last finished phase
 
 
@@ -249,6 +256,7 @@ class Run(BaseModel):
     checkpoint: str | None = None  # commit to return to when a step is repeated
     progress: Progress | None = None  # of the turn that is under way
     approved_story: int | None = None
+    look: str = ""  # of the mockups, once you chose between two: "current" or "refreshed"
     approved_at: str | None = None
     accepted_at: str | None = None
 

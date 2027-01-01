@@ -6,8 +6,8 @@ Approved on 26 December 2026. Update the status here when a step is finished.
 |---|---|---|
 | 1 | the working skeleton, with simulated agents | **built** |
 | 2 | Analyst and the connection to Claude | **built** |
-| 3 | Product Owner and story reviewer | next |
-| 4 | Architect and design reviewer | |
+| 3 | Product Owner and story reviewer | **built** |
+| 4 | Architect and design reviewer | next |
 | 5 | Developer | |
 | 6 | QA and the Developer-QA loop | |
 | 7 | code reviewer and delivery | |
@@ -168,6 +168,50 @@ look at the challenges of its role again.
   application does it already. An earlier wording, "a version worth building", made the real Analyst
   invent changes that nobody had asked for.
 
+## Step 3: what was built
+
+The Product Owner and the story reviewer talk to Claude. [pipeline.md](pipeline.md#the-product-owner)
+describes how they work. `evals/story.py` tries the reviewer on stories with a planted flaw, and a
+sixth scenario, `parts`, shows an idea that is too big.
+
+Decided while building:
+
+- **The Product Owner asks you nothing.** Only the first pass of the Analyst asks; what is open in
+  the story becomes an assumption, with what changes if it is wrong.
+- **It searches the web and opens only what it found.** WebFetch refuses an address that neither a
+  search nor you named, so a page cannot make the agent carry your code away in an address. What the
+  task repeats from an agent does not count: a source that the gate turned down came back as a known
+  page at first.
+- **Every screen comes in two looks,** and you choose at approval. Full auto takes the current one.
+- **PRODUCT.md, DESIGN.md and SPEC.md** are kept like the knowledge base: numbered entries with a
+  checked source, written by code. SPEC.md grows only with what passing tests prove, and only with
+  tests that the feature brought: those of earlier stories have the same numbers.
+- **The project files have a call of their own,** on a cheaper model, so that the story call stays
+  about the story.
+- **Choosing the refreshed look is a source of its own.** Without that, DESIGN.md could not change
+  what the code shows today. The first real run showed it: the example answers only added entries.
+- **The story proves nothing about today.** DESIGN.md and SPEC.md take the code and your words, not
+  a quote from the story or the mockups of the same run: nobody has built those yet.
+- **SPEC.md follows the version you accept.** After a send-back the delivery writes its lines anew,
+  because the tests behind the earlier ones may be gone.
+- **A run without surprises takes 19 calls,** one more than before.
+
+Measured on the example application, with Opus 5.6 and Sonnet 5.6 at medium effort:
+
+| What | Model | API price | Time |
+|---|---|---|---|
+| Analyst: 3 passes | Opus, Sonnet | $0.62 | 93 s |
+| Product Owner: story and mockups | Opus | $0.74 | 145 s |
+| The Analyst's challenge and the answer | Sonnet, Opus | $0.65 | 70 s |
+| Story reviewer | Opus | $0.24 | 21 s |
+| Project files | Sonnet | $0.19 | 40 s |
+| From the description to the approval, 8 calls | | $2.44 | 6 min |
+
+- The reviewer caught all four planted flaws, the criterion that no test can check as `high`, and
+  reported nothing `high` on the sound story, at $0.16 to $0.21 a story.
+- The story of that run had 17 criteria for a filter with three choices: complete, but long, and each
+  one costs work later. If it shows in the next steps, tighten `stages/story/standard.md`.
+
 ## Next steps
 
 On your own repository a run ends at the last role that is already real, so every step gives
@@ -175,7 +219,6 @@ something usable.
 
 | Step | What becomes real | Done when |
 |---|---|---|
-| 3 | **Product Owner** and story reviewer | a story passes B2 and the reviewer catches a planted criterion that cannot be tested |
 | 4 | **Architect** and design reviewer | the design covers every criterion, and an impossible story is sent back |
 | 5 | **Developer:** `agent-dev doctor` (a short check that `auto` mode does not write outside the clone; planned for step 2, but the Analyst only reads), suggesting `.agent-dev.toml`, copying needed files that are not in git, detecting weakened checks (`noqa`, skipped tests, changed configuration) | the example passes B5, then a small feature on `forex_forecast` |
 | 6 | **QA and the loop:** Playwright CLI, new tests must fail on the old code (an import error does not count) | QA catches a planted bug and passes the correct version |
@@ -187,12 +230,14 @@ Later: a shorter path for small changes, Docker, pull requests, parallel runs.
 
 | From | For |
 |---|---|
-| the `create-spec` skill (`references/`: spec template, checklist, test stacks) | the Product Owner, QA and story reviewer prompts |
+| the `create-spec` skill (`references/`: spec template, checklist, test stacks) | the QA prompts |
 
 ## Risks that remain
 
-- Nobody knows yet how much of a plan's limit a whole run uses, only what the Analyst's part costs
-  (above). Every call shows its tokens and its price in the panel, and the call limit stops a run.
+- Nobody knows yet how much of a plan's limit a whole run uses, only what the run costs up to the
+  approval of the story (above). Every call shows its tokens and its price in the panel, and the call
+  limit stops a run.
+- Only the prompts keep code and names out of the web searches of the Analyst and the Product Owner.
 - `auto` mode is not a hard barrier and Claude Code's sandbox does not work on native Windows.
   Until there is Docker, use trusted repositories only.
 - On full auto nobody reads the story before the Developer, who will have a shell, starts. Look at

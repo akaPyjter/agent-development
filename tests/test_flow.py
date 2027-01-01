@@ -57,6 +57,19 @@ def test_an_idea_that_is_too_big():
     assert decide(asked, "answer", "Only the first").feedback == {"analysis": "Only the first"}
 
 
+def test_a_story_with_two_looks_is_approved_in_one_of_them():
+    state = run(Step.STORY, iterations={"story": 1})
+    asked = after_step(state, Outcome("done", two_looks=True))
+    assert actions(asked) == ["approve", "approve_refreshed", "changes", "abandon"]
+    assert asked.question.options[0].label == "Approve version 1, current look"
+    assert decide(asked, "approve").look == "current"
+    refreshed = decide(asked, "approve_refreshed")
+    assert (refreshed.look, refreshed.approve_story) == ("refreshed", True)
+    one = after_step(state, Outcome("done"))
+    assert actions(one) == ["approve", "changes", "abandon"]
+    assert decide(one, "approve").look == ""
+
+
 def test_without_a_connected_role_you_can_take_what_is_ready():
     nothing = after_step(run(iterations={"start": 1}), Outcome("not_available", "Not yet"))
     assert nothing.status == Status.STOPPED

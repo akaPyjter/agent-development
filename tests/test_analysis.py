@@ -21,6 +21,7 @@ from agent_dev.stages.analysis.contract import (
     StoryBrief,
 )
 from agent_dev.stages.base import StageContext
+from agent_dev.stages.wording import vague
 from agent_dev.target.knowledge import KnowledgeChange
 from agent_dev.target.profile import load_profile
 from agent_dev.target.workspace import head
@@ -128,6 +129,13 @@ def test_words_of_the_application_itself_may_be_vague(ctx):
     quoting = rule('The text "Enter a proper name" is shown.')
     nothing = Fact(text="Has no login", searched="login and session in app.py")
     assert failures(ctx, draft(story=story(rules=[quoting], today=[nothing]))) == {}
+
+
+@pytest.mark.parametrize("marks", ['""', "''", "“”", "„”", "„“", "‘’", "‚’", "«»", "‹›"])
+def test_the_application_is_quoted_in_the_marks_of_any_language(marks):
+    text = f"It shows {marks[0]}Enter a proper name{marks[1]}."
+    assert vague([text]) == []
+    assert vague([f"{text} The users’ list is sorted properly."])
 
 
 def test_a_question_needs_a_recommendation_from_its_own_options(ctx):

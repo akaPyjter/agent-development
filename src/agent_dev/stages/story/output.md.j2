@@ -2,16 +2,30 @@
 {% from "_review.md.j2" import review_list %}
 {% from "_decisions.md.j2" import decision_list %}
 {% from "_challenges.md.j2" import challenge_list %}
+{% from "_knowledge.md.j2" import project_report %}
 {% set story = last.output %}
+{% set approved = "Approved by " ~ ("full auto" if run.full_auto else "you") ~ " on " ~ (run.approved_at | stamp) ~ (", in the " ~ run.look ~ " look" if run.look else "") %}
 # Story: {{ story.title }}
 
 - **Version:** {{ last.number }}
-- **Status:** {{ "Approved by " ~ ("full auto" if run.full_auto else "you") ~ " on " ~ (run.approved_at | stamp) if run.approved_story == last.number else "Draft, waiting for your approval" }}
+- **Status:** {{ approved if run.approved_story == last.number else "Draft, waiting for your approval" }}
 - **Feature:** {{ run.feature }}
+{% if story.backlog_item %}
+- **Builds the backlog entry:** {{ story.backlog_item }}
+{% endif %}
 
 {{ story.user_story }}
 
 **Goal:** {{ story.goal }}
+
+{% if story.changes %}
+## Changed since the last version
+
+{% for item in story.changes %}
+- {{ item }}
+{% endfor %}
+
+{% endif %}
 
 ## In scope
 
@@ -53,7 +67,31 @@
 | Element | data-testid | States | Mockup |
 |---|---|---|---|
 {% for element in story.ui_elements %}
-| {{ element.name | cell }} | `{{ element.testid }}` | {{ element.states | join(", ") | cell }} | [{{ element.mockup }}](mockups/{{ element.mockup }}) |
+| {{ element.name | cell }} | `{{ element.testid }}` | {{ element.states | join(", ") | cell }} | {% for folder in folders %}[{{ folder.rstrip("/") or element.mockup }}](mockups/{{ folder }}{{ element.mockup }}){{ "" if loop.last else ", " }}{% endfor %} |
+{% endfor %}
+
+{% endif %}
+{% if story.refreshed %}
+## The refreshed look
+
+{{ "You chose the " ~ run.look ~ " look." if run.look else "Offered beside the look of today: you choose when you approve." }}
+
+{% for item in story.refreshed.changes %}
+- {{ item }}
+{% endfor %}
+- **More work for the developer:** {{ story.refreshed.cost }}
+- **Keeps the look of today:** {{ story.refreshed.stays }}
+
+{% endif %}
+{% if story.spec %}
+## What SPEC.md will say
+
+The program writes these lines at delivery, as far as passing tests prove them.
+
+| Area | Behaviour | Proven by | Replaces |
+|---|---|---|---|
+{% for line in story.spec %}
+| {{ line.area | cell }} | {{ line.text | cell }} | {{ line.criteria | join(", ") }} | {{ line.replaces }} |
 {% endfor %}
 
 {% endif %}
@@ -61,9 +99,43 @@
 ## Assumptions
 
 {% for assumption in story.assumptions %}
-- {{ assumption }}
+- {{ assumption.text }} Reason: {{ assumption.reason }} If wrong: {{ assumption.if_wrong }}
 {% endfor %}
 
+{% endif %}
+{% if story.sources %}
+## Sources
+
+{% for source in story.sources %}
+- <{{ source.url }}>: {{ source.takeaway }}
+{% endfor %}
+
+{% endif %}
+{% if story.ideas %}
+## Ideas for later
+
+{% for idea in story.ideas %}
+- {{ idea }}
+{% endfor %}
+
+{% endif %}
+{% if project.files or waiting %}
+## Project files
+
+Approving the story approves these entries too.
+
+{% if project.files %}
+{{ project_report(project) }}
+
+{% endif %}
+{% if waiting %}
+`DESIGN.md` gets these only if you choose the refreshed look:
+
+{% for change in waiting %}
+- {{ change.action }}{{ " " ~ change.id if change.id else "" }}: {{ change.text or change.why }}
+{% endfor %}
+
+{% endif %}
 {% endif %}
 {% if last.challenges %}
 ## Challenges from the Analyst

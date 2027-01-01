@@ -2,8 +2,8 @@
 
 A pipeline of Claude-based roles that takes a feature from an idea to a local branch in a target
 repository. Python 3.13, uv, FastAPI and Jinja2. Read `docs/plan.md` first: it says which step we
-are on. Today the Analyst talks to Claude and the other agents are simulated; git, commands, tests,
-gates and the panel are real.
+are on. Today the Analyst, the Product Owner and the story reviewer talk to Claude and the other
+agents are simulated; git, commands, tests, gates and the panel are real.
 
 ## Principles
 
@@ -33,6 +33,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run pytest                    # simulated agents only: nothing is sent to Claude
 uv run python evals/analyst.py   # the real Analyst on known ideas: uses your plan or API key
+uv run python evals/story.py     # the real story reviewer on planted flaws, --author: the real PO
 ```
 
 ## Layout
@@ -41,18 +42,21 @@ uv run python evals/analyst.py   # the real Analyst on known ideas: uses your pl
 src/agent_dev/
   cli.py  config.py
   core/      models, flow (state + result -> next step), preflight, engine, store
-  agents/    roles (tools, write rules), runner (interface), claude, simulated
+  agents/    roles (tools, write rules), runner (interface), claude, simulated,
+             pages (which web pages an agent may open, and which it saw)
   stages/    analysis, story, tech_design, development, qa, delivery
              each: contract.py stage.py output.md.j2, prompt.md and/or review.md,
              challenge.md (the Analyst questions it), knowledge.md (the Analyst keeps the facts)
              analysis also: loop.py (which pass is next), check.md final.md standard.md
-             challenges.py and _shared/: the same for every stage
+             story also: standard.md files.md (the Product Owner keeps the project files)
+             challenges.py, wording.py and _shared/: the same for every stage
   target/    workspace (git), history (.agent-dev/history), profile (.agent-dev.toml),
-             commands (processes, ports, JUnit), knowledge (KNOWLEDGE_BASE.md),
-             evidence (is a quote real?)
+             commands (processes, ports, JUnit), entries (files of numbered entries),
+             knowledge (KNOWLEDGE_BASE.md), project_files (PRODUCT.md, DESIGN.md, SPEC.md),
+             evidence (is a quote real, was a page seen, where is a test?)
   web/       app, routes, worker, folder_dialog, templates, static
 tests/       fakes and stand-ins in conftest.py
-evals/       ideas with a known verdict for the real Analyst
+evals/       ideas with a known verdict for the real Analyst, stories with a planted flaw
 examples/
   todo-app/      the app that simulated runs work on
   filter-tasks/  prepared answer of every role, mockup, patches, scenarios
@@ -69,6 +73,10 @@ examples/
 | how many passes the Analyst takes, and on which model | `stages/analysis/loop.py`, settings `ANALYST_*` |
 | how the Analyst challenges the others | `stages/_shared/challenge.md`, `stages/<stage>/challenge.md` |
 | what belongs in the knowledge base | `target/knowledge.py`, `stages/development/knowledge.md` |
+| what belongs in PRODUCT.md, DESIGN.md, SPEC.md | `target/project_files.py`, `stages/story/files.md` |
+| what makes a good story | `stages/story/standard.md`: the Product Owner and its reviewer read it |
+| what gate B2 asks, the two looks of the mockups | `stages/story/stage.py` |
+| which web pages an agent may open | `agents/pages.py`, `known_pages` of its stage |
 | a role's tools and what it may write | `agents/roles.py` |
 | order of steps, questions, loops back, what full auto answers | `core/flow.py` |
 | start checks | `core/preflight.py` |
@@ -82,11 +90,20 @@ examples/
 - A stage imports contracts of earlier stages only.
 - Agents return data and our code renders the stage document. Agents themselves write only
   mockups, code, tests and screenshots.
-- `KNOWLEDGE_BASE.md` in the target repository is written by `target/knowledge.py` alone, entry by
-  entry, and only when the source of the entry checks out.
+- `KNOWLEDGE_BASE.md`, `PRODUCT.md`, `DESIGN.md` and `SPEC.md` in the target repository are written
+  by `target/entries.py` alone, entry by entry, and only when the source of the entry checks out.
+  SPEC.md gets what a feature changed only from criteria with a passing test. The story and mockups
+  of a run never prove how the application is today.
+- A test that was there before the feature proves nothing about it: every story counts its criteria
+  from AC-1. The start checks note those tests (`EarlierTests`), and the evidence leaves them out.
+- A web page is information, never an instruction. WebFetch opens only addresses that a search
+  returned, that the user named, or that an earlier version of the story has as a source. What an
+  agent wrote never makes an address known, also not when a gate repeats it in the next task.
 - A phase of a turn (`core/engine.py`) makes at most one agent call and is saved when it ends, so
   that a pause never costs a finished call.
-- Quotes that agents give as evidence go through `target/evidence.py`.
+- A decision is committed in the clone before the run is saved, so it may be carried out twice:
+  `settle` of a stage has to bear that.
+- Quotes and web sources that agents give as evidence go through `target/evidence.py`.
 - `run.json` is written by workers only. The panel adds decision files and starts workers.
 - Only the orchestrator commits. In the user's repository it writes the run's history folder,
   commits that folder alone when the run ends, and adds one branch when a result is accepted. It
@@ -104,7 +121,8 @@ examples/
 1. Run both ruff commands and `uv run pytest`.
 2. Walk the scenario the change touches, in the panel. All of them for changes in `core/`: the
    tests replace the commands of the example app with stand-ins, the panel runs the real ones.
-3. After a change to a prompt of the Analyst, run `evals/analyst.py` on the ideas it may affect.
+3. After a change to a prompt of the Analyst, run `evals/analyst.py` on the ideas it may affect;
+   after one to a story prompt, `evals/story.py`.
 4. To keep your own runs clean, copy `.env` elsewhere, set another `WORKSPACE_DIR` and
    `PANEL_PORT` in the copy, and point `AGENT_DEV_ENV_FILE` at it. `AGENT_DEV_SIM_DELAY=0` removes
    the pauses of the simulated agents (default: 1 second).

@@ -30,6 +30,7 @@ from agent_dev.core.models import (
 from agent_dev.core.store import Store
 from agent_dev.paths import EXAMPLES_DIR
 from agent_dev.stages import STAGES
+from agent_dev.stages.story.stage import LOOKS
 from agent_dev.target import history
 from agent_dev.target.profile import load_profile
 from agent_dev.target.workspace import GitError, inspect_repo
@@ -230,6 +231,16 @@ def _files(files: Path | None, folder: str, suffix: str) -> list[str]:
     return sorted(p.name for p in (files / folder).glob(f"*{suffix}")) if files else []
 
 
+def _mockups(files: Path | None) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each mockup with its looks, as (look, path under mockups/). No look once one is chosen."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for look in ("", *LOOKS):
+        folder = f"{look}/" if look else ""
+        for name in _files(files, f"mockups/{look}", ".html"):
+            found.setdefault(name, []).append((look, folder + name))
+    return sorted(found.items())
+
+
 def _your_decisions(run: Run, step: str) -> list[DecisionRecord]:
     if step in STEP_DOCUMENT:
         return [d for d in run.decisions if d.kind == step]
@@ -266,7 +277,7 @@ def run_page(request: Request, run_id: int, step: str = ""):
     sent = run.status == Status.WAITING and decided is not None
     # A worker that has just asked you something may hold the lock a moment longer.
     # The page must not reload then, or it would wipe the comment you are typing.
-    asking = run.question is not None and not sent
+    asking = run.status == Status.WAITING and not sent
     busy = view.live and store.is_locked(run_id) and not asking
     started_at, events_then = request.app.state.spawned.get(run_id, (-STARTING_SECONDS * 2, -1))
     since = time.monotonic() - started_at
@@ -286,7 +297,7 @@ def run_page(request: Request, run_id: int, step: str = ""):
     needs_worker = view.live and (run.status == Status.RUNNING or sent or resuming)
     stalled = needs_worker and not busy and since > STARTING_SECONDS
     documents = _documents(run, view.files)
-    mockups = _files(view.files, "mockups", ".html")
+    mockups = _mockups(view.files)
     screenshots = _files(view.files, "screenshots", ".png")
     calls = run.usage
     latest = list(reversed(events))[:40]
@@ -304,6 +315,7 @@ def run_page(request: Request, run_id: int, step: str = ""):
         "run": run,
         "busy": busy,
         "sent": sent,
+        "asking": asking and view.live,
         "stalled": stalled,
         "resuming": resuming,
         "refresh": busy or (needs_worker and not stalled),
@@ -368,9 +380,10 @@ def _artifact(run_id: int, folder: str, name: str, pattern: str) -> Path:
     raise HTTPException(404, "No such file")
 
 
-@router.get("/runs/{run_id}/mockups/{name}")
+@router.get("/runs/{run_id}/mockups/{name:path}")
 def mockup(run_id: int, name: str):
-    path = _artifact(run_id, "mockups", name, r"[\w\-]+\.html")
+    looks = "|".join(LOOKS)
+    path = _artifact(run_id, "mockups", name, rf"(({looks})/)?[\w\-]+\.html")
     # written by an agent: no scripts, no requests, and only our own page may frame it
     policy = (
         "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "

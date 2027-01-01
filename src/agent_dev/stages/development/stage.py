@@ -11,7 +11,7 @@ from agent_dev.stages.base import (
 )
 from agent_dev.stages.checks import run_checks
 from agent_dev.stages.development.contract import DevReport
-from agent_dev.target import knowledge
+from agent_dev.target import knowledge, project_files
 
 REQUIRED_DOCS = ("README.md", "CLAUDE.md")
 TEST_FILE = re.compile(
@@ -32,12 +32,13 @@ class DevelopmentStage(Stage):
         if ctx.run.iterations.get("qa"):
             documents += f" The QA report is `{spec}/05-qa.md`."
         globs = ", ".join(f"`{glob}`" for glob in ctx.profile.acceptance_tests)
+        kept = [knowledge.FILE_NAME, *(file.name for file in project_files.FILES.values())]
         return "\n\n".join(
             [
                 feature_brief(ctx),
                 documents,
                 f"Do not change the acceptance tests ({globs}), `{spec}/`, `.agent-dev.toml` or "
-                f"`{knowledge.FILE_NAME}`.",
+                f"any of {', '.join(f'`{name}`' for name in kept)}.",
             ]
         )
 

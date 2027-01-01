@@ -3,6 +3,8 @@
 The Product Owner's turn stands for all of them.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from agent_dev.agents.runner import AgentResult
@@ -22,7 +24,7 @@ def altered(drive, **changes):
     def answer(request):
         result = drive.script.simulated.run(request)
         output = result.output.model_copy(update=changes, deep=True)
-        return AgentResult(output, session_id=result.session_id, cost_usd=result.cost_usd)
+        return replace(result, output=output)
 
     return answer
 
@@ -116,7 +118,7 @@ def test_the_price_of_a_resumed_session_is_counted_once(drive):
     def costing(price, **changes):
         def answer(request):
             result = altered(drive, **changes)(request)
-            return AgentResult(result.output, session_id="s", cost_usd=price, model="another")
+            return replace(result, session_id="s", cost_usd=price, model="another")
 
         return answer
 
@@ -125,5 +127,6 @@ def test_the_price_of_a_resumed_session_is_counted_once(drive):
     drive.script.instead["answer_story"] = [costing(0.9)]
     run = drive.advance()
     spent = [call for call in run.usage if call.role == "Product Owner"]
-    assert [round(call.cost_usd, 2) for call in spent] == [0.5, 0.3, 0.1]
-    assert {call.answered_by for call in spent} == {"another"}
+    # the last one keeps the project files, in a session of its own
+    assert [round(call.cost_usd, 2) for call in spent] == [0.5, 0.3, 0.1, 0.0]
+    assert [call.answered_by for call in spent] == ["another", "another", "another", ""]

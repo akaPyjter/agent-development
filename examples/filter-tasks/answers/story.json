@@ -119,8 +119,70 @@
   "mockups": [
     "filter-bar.html"
   ],
+  "refreshed": {
+    "changes": [
+      "The filters are pills in one row, and the chosen one is filled",
+      "Every control shows a blue outline when the keyboard reaches it",
+      "Tasks have more room and a line between them"
+    ],
+    "cost": "About twenty more lines of CSS, all on the start page.",
+    "stays": "Adding a task keeps the field and the button of today."
+  },
+  "spec": [
+    {
+      "area": "Task list",
+      "text": "Above the list, All, Active and Done show every task, the open ones or the finished ones.",
+      "criteria": [
+        "AC-1",
+        "AC-2",
+        "AC-3"
+      ]
+    },
+    {
+      "area": "Task list",
+      "text": "When no task fits the chosen filter, the text \"No tasks match this filter.\" stands in place of the list.",
+      "criteria": [
+        "AC-4"
+      ]
+    },
+    {
+      "area": "Task list",
+      "text": "Marking a task keeps the chosen filter.",
+      "criteria": [
+        "AC-5"
+      ]
+    },
+    {
+      "area": "Task list",
+      "text": "The chosen filter is bold and underlined.",
+      "criteria": [
+        "AC-6"
+      ]
+    }
+  ],
   "assumptions": [
-    "The filter is a query parameter, so it survives a reload and can be bookmarked",
-    "Links, not a drop-down: with three options all of them can stay visible"
+    {
+      "text": "The filter is a query parameter of the page address.",
+      "reason": "It survives a reload and can be bookmarked.",
+      "if_wrong": "The choice has to be kept in the browser or on the server."
+    },
+    {
+      "text": "The filters are links, not a drop-down.",
+      "reason": "With three choices all of them can stay visible.",
+      "if_wrong": "A control with a menu has to be built and tested."
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html",
+      "takeaway": "The chosen filter must not be told by colour alone."
+    },
+    {
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html",
+      "takeaway": "Keyboard users must see which control has the focus."
+    }
+  ],
+  "ideas": [
+    "Show how many tasks each filter holds."
   ]
 }

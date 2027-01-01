@@ -1,5 +1,14 @@
 from pydantic import BaseModel
 
+from agent_dev.target.project_files import ProjectReport
+
+
+class DeliveryReport(ProjectReport):
+    """What came of SPEC.md and the backlog."""
+
+    # the commit before the first delivery of the run: a later one begins with its files again
+    base: str
+
 
 class DeliveryFacts(BaseModel):
     """What the delivery document shows. Code collects it; no agent writes it."""

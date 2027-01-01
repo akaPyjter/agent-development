@@ -55,6 +55,25 @@ def test_the_questions_are_answered_in_a_form(panel, start):
     assert "Yes, but only on this computer" in page and "pass 3, check" in page
 
 
+def test_both_looks_stand_side_by_side_and_you_choose_one(panel, start):
+    drive = start("happy")
+    run = drive.advance()
+    page = panel.get(f"/runs/{run.id}?step=story").text
+    for look in ("current", "refreshed"):
+        address = f"/runs/{run.id}/mockups/{look}/filter-bar.html"
+        assert f'src="{address}"' in page and "data-testid" in panel.get(address).text
+    assert 'value="approve_refreshed"' in panel.get(f"/runs/{run.id}").text
+    for name in ("../run.json", "current/../../run.json", "other/filter-bar.html"):
+        assert panel.get(f"/runs/{run.id}/mockups/{name}").status_code == 404
+    panel.post(
+        f"/runs/{run.id}/decisions",
+        data={"question_id": run.question.id, "action": "approve_refreshed"},
+    )
+    drive.advance()
+    page = panel.get(f"/runs/{run.id}?step=story").text
+    assert f"/runs/{run.id}/mockups/filter-bar.html" in page and "current look" not in page
+
+
 def test_an_unknown_action_and_a_missing_comment_are_refused(panel, start):
     drive = start("objection")
     run = drive.advance()
@@ -105,6 +124,16 @@ def test_full_auto_is_a_box_to_tick(panel, repo, monkeypatch):
     assert created(form) == (True, True)
     del form["full_auto"]  # as a browser sends a box that is not ticked
     assert created(form) == (False, False)
+
+
+def test_a_decision_that_failed_is_tried_again_and_not_asked_again(panel, start):
+    drive = start("questions")
+    run = drive.advance()
+    run.status, run.message = Status.FAILED, "a program has the file open"
+    drive.store.save(run)
+    page = panel.get(f"/runs/{run.id}").text
+    assert "a program has the file open" in page and 'data-testid="resume"' in page
+    assert 'data-testid="question"' not in page
 
 
 def test_a_question_that_full_auto_is_answering_is_not_put_to_you(panel, start):

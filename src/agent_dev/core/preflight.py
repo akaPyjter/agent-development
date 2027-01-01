@@ -8,7 +8,7 @@ from pathlib import Path
 
 from agent_dev.core.errors import EnvironmentFailure
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import Check, GateResult, Run, Status
+from agent_dev.core.models import Check, EarlierTests, GateResult, Run, Status
 from agent_dev.core.store import Store
 from agent_dev.stages.base import StageContext
 from agent_dev.stages.checks import CODE_CHECKS, run_acceptance, run_checks
@@ -111,5 +111,7 @@ def _baseline_acceptance(ctx: StageContext, gate: GateResult, profile: Profile) 
         detail = "there are no acceptance tests yet"
         gate.checks.append(Check(name="acceptance", status="skipped", detail=detail))
         return
-    check, _ = run_acceptance(ctx)
+    check, cases = run_acceptance(ctx)
     gate.checks.append(check)
+    earlier = EarlierTests(tests=sorted({case.test for case in cases}))
+    ctx.store.save_output(ctx.run.id, "tests-start", gate.iteration, earlier)

@@ -6,4 +6,6 @@
   lost without it?
 - Go through the mockups as the user from the analysis, step by step. Where would that person get
   stuck?
+- Where there are two looks: does the refreshed one change what the feature does, not only how it
+  looks?
 - Suppose that exactly these criteria pass and nothing else. Is the problem gone?

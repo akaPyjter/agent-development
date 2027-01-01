@@ -7,7 +7,7 @@
         "expected": "The page shows All again, so the new task is always visible"
       }
     ],
-    "assumptions": [
+    "changes": [
       "Revised after your comment: {feedback}"
     ]
   }

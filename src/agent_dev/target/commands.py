@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -152,6 +153,13 @@ class CaseResult:
     name: str
     status: str  # passed | failed | error | skipped
     message: str = ""
+    classname: str = ""  # most test runners put the file there
+
+    @property
+    def test(self) -> str:
+        """The test behind the result: without parameters, and apart from others of that name."""
+        name = re.sub(r"^([^\s\[]+)\[.*\]$", r"\1", self.name)
+        return f"{self.classname} {name}".strip()
 
 
 def read_junit(path: Path) -> list[CaseResult]:
@@ -163,7 +171,8 @@ def read_junit(path: Path) -> list[CaseResult]:
             if (child := case.find(tag)) is not None:
                 status, message = name, (child.get("message") or "")[:400]
                 break
-        cases.append(CaseResult(case.get("name") or "", status, message))
+        name, classname = case.get("name") or "", case.get("classname") or ""
+        cases.append(CaseResult(name, status, message, classname))
     return cases
 
 

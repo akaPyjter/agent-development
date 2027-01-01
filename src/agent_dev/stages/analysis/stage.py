@@ -1,4 +1,3 @@
-import re
 from typing import Any
 
 from pydantic import BaseModel
@@ -29,6 +28,7 @@ from agent_dev.stages.base import (
     check_read_only,
     feature_brief,
 )
+from agent_dev.stages.wording import vague
 from agent_dev.target import knowledge
 from agent_dev.target.evidence import inside, is_quoted
 from agent_dev.target.knowledge import KnowledgeChange
@@ -40,14 +40,6 @@ NOT_ASKED = (
     'The run is on full auto: the user was not asked. What the document marks with "(full auto)" '
     "was chosen by a program. Treat it as an assumption, never as a decision or as words of the "
     "user."
-)
-
-# Words that sound like a requirement and cannot be checked.
-VAGUE = re.compile(
-    r"\b(user[- ]friendly|intuitive(ly)?|seamless(ly)?|appropriate(ly)?|proper(ly)?|correctly|"
-    r"as (needed|expected|usual)|if (needed|necessary|possible)|easy to use|and so on|quickly)\b"
-    r"|\betc\b",
-    re.IGNORECASE,
 )
 
 
@@ -243,10 +235,8 @@ def _check_story(ctx: StageContext, gate: GateResult, analysis: Analysis) -> Non
     promises = [*(rule.text for rule in story.rules), *story.quality]
     promises += [example.then for rule in story.rules for example in rule.examples]
     promises += [edge.expected for edge in story.edge_cases]
-    # what the application says word for word may be as vague as it likes
-    own_words = {text: re.sub(r'"[^"]*"', "", text) for text in promises}
-    vague = [f'"{m[0]}" in: {text}' for text, own in own_words.items() if (m := VAGUE.search(own))]
-    gate.add("rules and results can be checked", not vague, _list(vague))
+    unclear = vague(promises)
+    gate.add("rules and results can be checked", not unclear, _list(unclear))
 
 
 def _check_questions(gate: GateResult, draft: Draft) -> None:

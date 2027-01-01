@@ -2,24 +2,29 @@ from typing import Any
 
 from agent_dev.core.flow import Outcome
 from agent_dev.core.models import Challenges, GateResult, Review
-from agent_dev.stages.base import Stage, StageContext, Turn, feature_brief, feature_diff
+from agent_dev.stages.base import Ask, Stage, StageContext, Turn, feature_brief, feature_diff
 from agent_dev.stages.challenges import disagreements
 from agent_dev.stages.checks import run_acceptance, run_checks
-from agent_dev.stages.delivery.contract import DeliveryFacts
-from agent_dev.stages.qa.contract import QaReport
+from agent_dev.stages.delivery.contract import DeliveryFacts, DeliveryReport
+from agent_dev.stages.qa.contract import Evidence, QaReport
+from agent_dev.stages.story.contract import Story
+from agent_dev.target.entries import FileReport
+from agent_dev.target.evidence import find_test
+from agent_dev.target.project_files import PRODUCT, SPEC, ProjectReport, SpecChange
 from agent_dev.target.workspace import changed_files, drop_noise
 
 
 class DeliveryStage(Stage):
     key = "delivery"
     reviewer = "code_reviewer"
+    report_model = DeliveryReport
     gate_id = "B7"
     document = "06-delivery.md"
 
     def review_task(self, ctx: StageContext) -> str:
         spec = ctx.run.spec_dir
         story = f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`."
-        return "\n\n".join([feature_brief(ctx), story, feature_diff(ctx)])
+        return "\n\n".join([feature_brief(ctx, ("spec", "design")), story, feature_diff(ctx)])
 
     def gate(self, ctx: StageContext, output: None, gate: GateResult) -> None:
         dirty = ctx.changes(self.document)
@@ -39,6 +44,31 @@ class DeliveryStage(Stage):
             return Outcome("done")
         failures = "\n".join(f"{check.name}: {check.detail}" for check in gate.failures)
         return Outcome("checks_failed", failures)
+
+    def keep(self, ctx: StageContext, output: None, iteration: int, ask: Ask) -> str:
+        """SPEC.md gets what the feature changed, as far as a passing test proves it, and the
+        backlog loses what is built. No agent is asked.
+
+        When you sent the result back, none of what the last delivery wrote has to hold any more.
+        So both files begin again as they were before the first one.
+        """
+        earlier = [
+            ctx.output(f"knowledge-{self.key}", n, DeliveryReport) for n in range(1, iteration)
+        ]
+        base = next((report.base for report in earlier if report), ctx.run.checkpoint)
+        changed = changed_files(ctx.clone, base)
+        others = [path for path in changed if not (SPEC.is_it(path) or PRODUCT.is_it(path))]
+        drop_noise(ctx.clone, keep=others, since=base)
+
+        story = ctx.latest("story", Story)
+        report = DeliveryReport(base=base)
+        report.add(_write_specification(ctx, story))
+        built = story.backlog_item and not ctx.run.bugs_accepted
+        if built and any(entry.id == story.backlog_item for entry in PRODUCT.read(ctx.clone)):
+            reason = f"built: {ctx.run.feature}"
+            report.add(PRODUCT.drop(ctx.clone, story.backlog_item, reason))
+        ctx.store.save_output(ctx.run.id, f"knowledge-{self.key}", iteration, report)
+        return report.summary()
 
     def _facts(self, ctx: StageContext, upto: int) -> DeliveryFacts:
         run = ctx.run
@@ -77,6 +107,7 @@ class DeliveryStage(Stage):
         latest_gates = {(g.stage, g.iteration): g for g in ctx.run.gates}
         acceptance = (ctx.profile.acceptance or "").replace("{junit}", "junit.xml")
         start = (ctx.profile.run or "").replace("{port}", "8000")
+        reports = [turn.knowledge for turn in turns if turn.knowledge]
         return {
             "facts": self._facts(ctx, turns[-1].number),
             "gates": list(latest_gates.values()),
@@ -86,4 +117,51 @@ class DeliveryStage(Stage):
             "tokens": sum(call.tokens_in + call.tokens_out for call in ctx.run.usage),
             "seconds": sum(call.seconds for call in ctx.run.usage),
             "cost": sum(call.cost_usd for call in ctx.run.usage),
+            "project": reports[-1] if reports else ProjectReport(),
         }
+
+
+def _write_specification(ctx: StageContext, story: Story) -> FileReport:
+    """The lines of the story whose criteria all have a passing test, with that test as proof.
+
+    The first line that replaces an entry takes its place. Others that replace the same one, and
+    those whose entry is gone by now, are added.
+    """
+    evidence = ctx.output("evidence-qa", ctx.run.iterations.get("qa", 0), Evidence) or Evidence()
+    tests = {  # those of this feature: an older file may hold a test of the same name
+        path: (ctx.clone / path).read_text(encoding="utf-8", errors="replace")
+        for path, status in changed_files(ctx.clone, ctx.run.base_commit).items()
+        if status != "D" and ctx.profile.is_acceptance_test(path)
+    }
+    to_replace = {entry.id for entry in SPEC.read(ctx.clone)}
+    changes, unproven = [], []
+    for line in story.spec:
+        without = [c for c in line.criteria if not evidence.tests.get(c)]
+        found = (
+            find_test(name, criterion, tests)
+            for criterion in line.criteria
+            for name in evidence.tests.get(criterion, [])
+        )
+        proof = None if without else next(filter(None, found), None)
+        if not proof:
+            missing = ", ".join(without or line.criteria)
+            unproven.append(f"add {line.text}: no passing test for {missing}")
+            continue
+        path, name = proof
+        old = line.replaces if line.replaces in to_replace else ""
+        to_replace.discard(old)
+        changes.append(
+            SpecChange(
+                action="update" if old else "add",
+                id=old,
+                section=line.area,
+                text=line.text,
+                source="code",
+                file=path,
+                quote=name,
+                why=f"built: {ctx.run.feature}",
+            )
+        )
+    report = SPEC.update(ctx.clone, changes)
+    report.refused += unproven
+    return report

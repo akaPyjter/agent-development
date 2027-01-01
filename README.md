@@ -2,15 +2,20 @@
 
 Give it a local git repository, a feature name and a description. Claude-based roles take the
 feature from the idea to a local branch: an Analyst challenges it and describes the story, a
-Product Owner writes criteria and mockups, you approve, an Architect designs it, a Developer and QA
-work in turns until QA is satisfied, and you accept the result.
+Product Owner writes criteria and two looks of mockups, you approve one, an Architect designs it, a
+Developer and QA work in turns until QA is satisfied, and you accept the result.
 
 The [Analyst](docs/pipeline.md#the-analyst) checks its own work in a loop of 3 to 5 passes on
 different models, asks you at most once, questions the result of every other role, and keeps what
 it learns about your application in `KNOWLEDGE_BASE.md`.
 
-**Status: step 2 of [the plan](docs/plan.md).** The Analyst talks to Claude. The other roles are
-simulated: they return prepared answers for one example feature. Git, commands, tests, gates and
+The [Product Owner](docs/pipeline.md#the-product-owner) searches the web for how others solve the
+same thing and what the standards say, and keeps `PRODUCT.md` (goal and backlog), `DESIGN.md` (the
+look) and `SPEC.md` (the behaviour) in your repository.
+
+**Status: step 3 of [the plan](docs/plan.md).** The Analyst, the Product Owner and the story
+reviewer talk to Claude. The other roles are simulated: they return prepared answers for one example
+feature. Git, commands, tests, gates and
 the panel are real. A simulated run sends nothing to Claude and uses no tokens.
 
 ## Requirements
@@ -39,6 +44,7 @@ the progress bar to see only that step; **Overview** shows everything again.
 | Everything goes through | approve the story, accept the result, get a branch |
 | The Analyst has questions | answer them in a form; two models find and confirm a mistake in the draft |
 | The Analyst advises against it | explain why you want it, or have it built anyway |
+| The idea is too big | build the first part; the others go into the backlog |
 | QA finds a bug | a second Developer round fixes it |
 | Plan limit reached | the run pauses; press Resume |
 
@@ -48,8 +54,9 @@ The branch appears in the example repository only after you accept. Check it wit
 Tick **Full auto** and the run asks you nothing: it takes the recommended answers, approves, accepts
 and creates the branch by itself. [What it decides](docs/pipeline.md#full-auto).
 
-On your own repository, choose **real agents**. The run ends after the analysis, because the next
-role is not connected to Claude yet: you can take the analysis and `KNOWLEDGE_BASE.md` as a branch.
+On your own repository, choose **real agents**. The run ends after your approval of the story,
+because the Architect is not connected to Claude yet: you can take the analysis, the story, its
+mockups and the files above as a branch.
 The start checks need an [`.agent-dev.toml`](docs/pipeline.md#agent-devtoml); without one they
 report "not configured".
 
@@ -85,6 +92,7 @@ limits are in `.env` (copy `.env.example`), or on the **Settings** page, which e
 | `uv run ruff check .` and `uv run ruff format --check .` | lint and format check |
 | `uv run pytest` | tests, without Claude |
 | `uv run python evals/analyst.py [idea ...]` | the real Analyst on ideas with a known verdict. Asks Claude |
+| `uv run python evals/story.py [story ...]` | the real story reviewer on stories with a planted flaw; `--author` runs the real Product Owner. Asks Claude |
 
 ## Read next
 

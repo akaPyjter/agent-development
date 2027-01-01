@@ -16,6 +16,7 @@ from typing import Any
 
 from agent_dev.agents.runner import AgentRequest, AgentResult
 from agent_dev.core.errors import EnvironmentFailure, PlanLimitReached
+from agent_dev.target.evidence import address
 
 LIMIT_PAUSE = timedelta(minutes=2)
 
@@ -111,4 +112,6 @@ class SimulatedRunner:
 
         data = _load(self.reference, f"{work.get('output', answer)}.json")
         output = request.output_model.model_validate(_fill(data, placeholders))
-        return AgentResult(output, session_id=f"simulated-{name}-{request.iteration}")
+        pages = tuple(address(url) for url in work.get("pages", []))  # as if it had seen them
+        session = f"simulated-{name}-{request.iteration}"
+        return AgentResult(output, session_id=session, pages=pages)

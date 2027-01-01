@@ -1,0 +1,27 @@
+{
+  "refreshed_design": [
+    {
+      "action": "update",
+      "id": "D-3",
+      "text": "A finished task is struck through in a darker grey that is easy to read.",
+      "source": "own",
+      "why": "The grey of today is hard to read."
+    },
+    {
+      "action": "add",
+      "section": "components",
+      "text": "Filters are pills in one row, and the chosen one is filled.",
+      "source": "own",
+      "why": "A later filter would otherwise look like a plain link again."
+    },
+    {
+      "action": "add",
+      "section": "colors",
+      "text": "A control that has the keyboard focus shows a blue outline.",
+      "source": "web",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html",
+      "quote": "keyboard focus must be visible",
+      "why": "A new control without it could not be used with a keyboard."
+    }
+  ]
+}
