@@ -145,6 +145,7 @@ class Stage:
     report_model: type[BaseModel] = KnowledgeReport  # what `keep` saves
     gate_id: str
     document: str  # file name in the run's spec folder
+    plan_model: type[BaseModel] | None = None  # set: the author plans before it does anything
 
     @property
     def folder(self) -> Path:
@@ -159,6 +160,30 @@ class Stage:
     def task(self, ctx: StageContext) -> str:
         """What this turn is about. The engine adds feedback and gate failures to it."""
         raise NotImplementedError
+
+    # A stage with a `plan_model` has its author plan first. The plan is checked by code, and the
+    # same session then does the job with the plan in front of it.
+
+    def plan_task(self, ctx: StageContext) -> str:
+        return f"{self.task(ctx)}\n\n{self.prompt('plan.md')}"
+
+    def plan_gate(self, ctx: StageContext, plan: Any, gate: GateResult) -> None:
+        raise NotImplementedError
+
+    def plan_text(self, ctx: StageContext, plan: Any) -> str:
+        """The checked plan, as the author is told it again."""
+        raise NotImplementedError
+
+    def build_note(self, ctx: StageContext, plan_text: str) -> str:
+        return f"{self.prompt('build.md')}\n\n# The plan that you accepted\n\n{plan_text}"
+
+    def skills(self, ctx: StageContext, part: str) -> tuple[str, ...]:
+        """The skills of `agents/skills.py` that the author gets for a call."""
+        return ()
+
+    def stopped_by(self, plan: Any) -> BaseModel | None:
+        """The result of the turn when the plan says that the job cannot be done yet."""
+        return None
 
     def known_pages(self, ctx: StageContext) -> set[str]:
         """Pages of the web that the author may open and name as a source without a search.

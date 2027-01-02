@@ -1,0 +1,41 @@
+{
+  "verdict": "accepted",
+  "summary": "The toggle action gets the chosen filter from the form and redirects back to it.",
+  "reuse": [
+    {
+      "what": "normalize_status(), which knows the valid filters",
+      "file": "todos.py",
+      "quote": "def normalize_status(status: str) -> str:",
+      "use": "The value from the form is checked like the one from the address."
+    }
+  ],
+  "slices": [
+    {
+      "text": "Redirect back to the chosen filter after a toggle, with its integration test",
+      "files": ["app.py", "tests/integration/test_filter_pages.py"],
+      "covers": ["AC-5"]
+    }
+  ],
+  "tests": [
+    {
+      "name": "test_marking_a_task_keeps_the_filter",
+      "file": "tests/integration/test_filter_pages.py",
+      "kind": "integration",
+      "catches": "A toggle that leads back to the whole list",
+      "covers": ["AC-5"]
+    }
+  ],
+  "guards": ["tests/integration/test_filter_pages.py"],
+  "causes": [
+    {
+      "problem": "Marking a task loses the chosen filter.",
+      "file": "app.py",
+      "quote": "def toggle_task(task_id: int) -> RedirectResponse:",
+      "cause": "The route takes no filter and always redirects to the start page.",
+      "test": "test_marking_a_task_keeps_the_filter"
+    }
+  ],
+  "weak_points": [
+    "A form without the field, such as an old page in another tab, must still lead somewhere: to all tasks."
+  ]
+}

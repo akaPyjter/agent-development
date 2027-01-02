@@ -153,6 +153,8 @@ def scripted(monkeypatch):
         return script
 
     monkeypatch.setattr(engine.Pipeline, "runner", runner)
+    # the try of the shell fence would ask Claude
+    monkeypatch.setattr(engine.fence, "require", lambda *_: None)
     return script
 
 

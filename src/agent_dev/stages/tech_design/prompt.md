@@ -8,10 +8,14 @@ code: your answer is the form.
 
 # 1. Understand what is there
 
-Read the story, the analysis, ARCHITECTURE.md and KNOWLEDGE_BASE.md where they exist, and then the
-code. Follow every value that the feature touches from where it comes in to where it is stored and
-shown. Find who else calls or reads what you will change. What your design stands on goes into
-`today`, each with a quote.
+Read the story, the analysis, ARCHITECTURE.md, CODE_STANDARDS.md and KNOWLEDGE_BASE.md where they
+exist, and then the code. Follow every value that the feature touches from where it comes in to
+where it is stored and shown. Find who else calls or reads what you will change. What your design
+stands on goes into `today`, each with a quote.
+
+The Developer writes the code by CODE_STANDARDS.md. Name in `standards` what it lacks or has wrong
+for building this feature; the file is brought up to date before the Developer starts. A missing
+file is written anyway.
 
 Search the web when the repository cannot tell you how a library behaves, what it offers for this,
 or what goes wrong with this kind of feature. Prefer official documentation for the version in use.

@@ -9,10 +9,11 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel
 
 from agent_dev.agents.roles import Role
+from agent_dev.target.profile import Profile
 
-# work: the author's own job | answer: its reply to the challenges
+# plan: how the author will do its job | work: the job | answer: its reply to the challenges
 # knowledge, files: keeping the files of the repository
-Part = Literal["work", "answer", "challenge", "review", "knowledge", "files"]
+Part = Literal["plan", "work", "answer", "challenge", "review", "knowledge", "files"]
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,8 @@ class AgentRequest:
     feedback: str = ""
     resume: str | None = None  # session to continue
     pages: tuple[str, ...] = ()  # of the web, that it may open without a search
+    profile: Profile | None = None  # for a role with a shell: what it may write depends on it
+    skills: tuple[str, ...] = ()  # of `agents/skills.py`, that it may read
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,8 @@ class AgentResult:
     cost_usd: float = 0.0  # of the whole session, with the calls before this one
     note: str = ""  # something you should see in the run's events
     pages: tuple[str, ...] = ()  # of the web, that it may name as a source
+    refused: tuple[str, ...] = ()  # commands and writes that the fence around its shell stopped
+    skills: tuple[str, ...] = ()  # the ones it read
 
 
 def form_of(model: type[BaseModel]) -> dict[str, Any]:

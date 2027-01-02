@@ -8,8 +8,8 @@ Approved on 26 December 2026. Update the status here when a step is finished.
 | 2 | Analyst and the connection to Claude | **built** |
 | 3 | Product Owner and story reviewer | **built** |
 | 4 | Architect and design reviewer | **built** |
-| 5 | Developer | next |
-| 6 | QA and the Developer-QA loop | |
+| 5 | Developer, and CODE_STANDARDS.md of the Architect | **built** |
+| 6 | QA and the Developer-QA loop | next |
 | 7 | code reviewer and delivery | |
 
 ## Goal
@@ -265,6 +265,31 @@ ChatGPT plan.
 - For the import, some of the tests that the Architect asks for need a public web site. Step 6 has
   to say whether QA may use one.
 
+## Step 5: what was built
+
+The Developer talks to Claude, and the Architect keeps `CODE_STANDARDS.md` before it does.
+[pipeline.md](pipeline.md#the-developer) describes how they work. `agent-dev doctor`, a question
+about the commands of a repository without `.agent-dev.toml`, `[paths] copy`, `evals/development.py`
+and an eighth scenario, `corrections`, where the gates send the Developer back.
+
+Decided while building (the first three by the user):
+
+- **The Developer plans before it codes** and accepts its own plan after attacking it. You see the
+  plan, you do not approve it. Code checks what is checkable in it: reuse quoted, searches named,
+  every criterion in a slice, a test that would catch a break, causes in a fix.
+- **It reuses and keeps to `CODE_STANDARDS.md`,** which the Architect writes with sources, and
+  which the reviewers read too.
+- **It uses skills:** five short, reviewed copies of public skills, at most three per call, picked by
+  the program. None is downloaded while a run works.
+- **A check is not weakened silently.** A `noqa`, a skip, a removed test or a changed linter setting
+  needs a reason that you see.
+- **The fence around the shell is layers, not a wall,** and is tried on this computer before the
+  first run with a new version of Claude Code. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` could not be used:
+  it forces the permission mode to `default`, and then no command runs. An API key goes to Claude
+  Code through an `apiKeyHelper` instead.
+- **A run without surprises takes 20 calls,** one more than before, and 21 the first time in a
+  repository, for the standards.
+
 ## Next steps
 
 On your own repository a run ends at the last role that is already real, so every step gives
@@ -272,7 +297,6 @@ something usable.
 
 | Step | What becomes real | Done when |
 |---|---|---|
-| 5 | **Developer:** `agent-dev doctor` (a short check that `auto` mode does not write outside the clone; planned for step 2, but the Analyst only reads), suggesting `.agent-dev.toml`, copying needed files that are not in git, detecting weakened checks (`noqa`, skipped tests, changed configuration) | the example passes B5, then a small feature on `forex_forecast` |
 | 6 | **QA and the loop:** Playwright CLI, new tests must fail on the old code (an import error does not count) | QA catches a planted bug and passes the correct version |
 | 7 | **Code reviewer and delivery:** trial merge with the current base branch, secret scan, clone cleanup, automatic resume after a limit | a full run on `forex_forecast`, from description to accepted branch |
 
@@ -294,7 +318,14 @@ Later: a shorter path for small changes, Docker, pull requests, parallel runs.
 - Only the prompts keep code and names out of the web searches of the Analyst and the Product Owner.
 - `auto` mode is not a hard barrier and Claude Code's sandbox does not work on native Windows.
   Until there is Docker, use trusted repositories only.
-- On full auto nobody reads the story before the Developer, who will have a shell, starts. Look at
-  this again in step 5.
-- The hardest part, the Developer-QA loop, runs with real agents only in steps 5 and 6. Its
-  commands, ports and gates already work, and `auto` mode gets checked in step 5.
+- On full auto nobody reads the story before the Developer, who has a shell, starts. The fence is
+  the same on full auto, and nothing is pushed or merged without you. A hostile story would still
+  get as far as the fence lets it.
+- The guard reads command lines, not what programs do once they run. A test that the Developer writes
+  runs when the program runs the tests.
+- A program of yours that listens on `localhost` can be reached by a script that the Developer
+  writes. The guard refuses the web commands (`curl`, `wget`, `Invoke-WebRequest`) to its port,
+  after a trial in which a request of the Developer reached an application that was running beside
+  it.
+- The hardest part, the Developer-QA loop, runs with real agents only in step 6. Its commands, ports
+  and gates already work.

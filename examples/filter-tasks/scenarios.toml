@@ -1,17 +1,20 @@
 # Which prepared answer each agent call gets: the name of a file in `answers/`, without `.json`.
-# The n-th turn takes the n-th name; after the last one the last repeats. A scenario overrides the
+# The n-th turn takes the n-th name; after the last one the last repeats. A list in the place of a
+# name holds one for each try of that turn. A scenario overrides the
 # defaults. The Analyst's loop keeps to its default limits here, whatever your settings say: another
 # number of checks would not fit the prepared answers.
 #
-# The authors and reviewers are listed by role. The other calls are `challenge_<stage>` (the
-# Analyst questions a result), `answer_<stage>` (its author answers), `knowledge_<stage>` (the
-# Analyst keeps KNOWLEDGE_BASE.md) and `files_<stage>` (the Product Owner keeps PRODUCT.md,
-# DESIGN.md and SPEC.md). `pages` of an answer are the web pages that the agent saw.
+# The authors and reviewers are listed by role. The other calls are `plan_<stage>` (the Developer
+# says how it will build), `challenge_<stage>` (the Analyst questions a result), `answer_<stage>`
+# (its author answers), `knowledge_<stage>` (the Analyst keeps KNOWLEDGE_BASE.md) and
+# `files_<stage>` (the Product Owner keeps PRODUCT.md, DESIGN.md and SPEC.md, the Architect
+# CODE_STANDARDS.md). `pages` of an answer are the web pages that the agent saw.
 
 [defaults]
 analyst = ["analysis-draft", "analysis-check", "analysis-final"]
 product_owner = ["story", "story-revised"]
 architect = ["tech-design"]
+plan_development = ["plan-development", "plan-followup"]
 developer = ["dev-complete", "dev-followup"]
 qa = ["qa-ok"]
 story_reviewer = ["story-review"]
@@ -20,6 +23,7 @@ code_reviewer = ["code-review"]
 challenge_story = ["challenge-story"]
 answer_story = ["answer-story"]
 files_story = ["files-story", "files-story-revised"]
+files_tech_design = ["files-tech-design"]
 challenge_tech_design = ["challenge-tech-design"]
 answer_tech_design = ["answer-tech-design"]
 challenge_development = ["challenge-development"]
@@ -61,8 +65,15 @@ analyst = ["analysis-draft-parts", "analysis-check", "analysis-final-parts"]
 [scenarios.bugs]
 title = "QA finds a bug"
 description = "The first implementation loses the filter. QA catches it; round two fixes it."
+plan_development = ["plan-development", "plan-bugfix", "plan-followup"]
 developer = ["dev-with-bug", "dev-fix", "dev-followup"]
 qa = ["qa-bugs", "qa-ok"]
+
+[scenarios.corrections]
+title = "The Developer is sent back"
+description = "Its plan names no search, and its code silences a type check. It puts the one right and says why for the other."
+plan_development = [["plan-unsearched", "plan-development"], "plan-followup"]
+developer = [["dev-silenced", "dev-explained"], "dev-followup"]
 
 [scenarios.design]
 title = "The Architect needs you"
@@ -73,7 +84,7 @@ answer_tech_design = ["answer-tech-design-risk"]
 [scenarios.limit]
 title = "Plan limit reached"
 description = "The run pauses before the Developer, as with a used-up plan. Press Resume."
-limit_before = "developer"
+limit_before = "plan_development"
 
 # --- what else an answer does in the clone, and `output` when its file has another name ---
 
@@ -95,6 +106,11 @@ copy = [
 
 [answers.dev-complete]
 patch = "patches/feature.patch"
+
+[answers.dev-silenced]
+output = "dev-complete"
+patch = "patches/feature.patch"
+append = { file = "todos.py", text = "\nFILTER_NAMES: dict[str, str] = {\"all\": \"All\", \"active\": \"Active\", \"done\": \"Done\"}  # type: ignore\n" }
 
 [answers.dev-with-bug]
 output = "dev-complete"

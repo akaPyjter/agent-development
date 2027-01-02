@@ -17,6 +17,6 @@ class DeliveryFacts(BaseModel):
     open_findings: list[str]
     disagreements: list[str]  # challenges of the Analyst that an author rejected
     open_bugs: list[str]
-    test_changes: list[str]
+    developer_notes: list[str]
     open_risks: list[str] = []  # of the design
     open_protections: list[str] = []  # no passing test shows them

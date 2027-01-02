@@ -14,6 +14,14 @@ _DOUBLE, _SINGLE = "“”„‟«»", "‘’‚‛‹›"
 _STRAIGHT = str.maketrans(dict.fromkeys(_DOUBLE, '"') | dict.fromkeys(_SINGLE, "'"))
 _EMPHASIS = str.maketrans("", "", "*`")
 _ADDRESS = re.compile(rf"https?://[^\s<>\"'`\\\[\]{_DOUBLE}{_SINGLE}]+")
+_TEST_FILE = re.compile(
+    r"(^|/)(tests?/.*|__tests__/.*|test_[^/]*\.py|[^/]*_test\.(py|go)|[^/]*\.(test|spec)\.\w+)$"
+)
+
+
+def is_test_file(path: str) -> bool:
+    """By where it lies or how it is named, as the usual test runners find it."""
+    return _TEST_FILE.search(path) is not None
 
 
 def straight(text: str) -> str:

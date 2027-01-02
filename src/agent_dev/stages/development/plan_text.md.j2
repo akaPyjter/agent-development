@@ -1,0 +1,77 @@
+{{ plan.summary }}
+
+{% if plan.question %}
+**Question:** {{ plan.question }}
+
+{% endif %}
+{% if plan.reuse %}
+**Reuses**
+
+{% for item in plan.reuse %}
+- {{ item.what }} (`{{ item.file }}`): {{ item.use }}
+{% endfor %}
+
+{% endif %}
+{% if plan.new %}
+**New**
+
+{% for item in plan.new %}
+- {{ item.what }}. Searched: {{ item.searched }} Why new: {{ item.why_new }}
+{% endfor %}
+
+{% endif %}
+{% if plan.slices %}
+**Slices**
+
+{% for part in plan.slices %}
+{{ loop.index }}. {{ part.text }} (`{{ part.files | join("`, `") }}`){{ " [" ~ part.covers | join(", ") ~ "]" if part.covers else "" }}
+{% endfor %}
+
+{% endif %}
+{% if plan.tests %}
+**Tests**
+
+{% for test in plan.tests %}
+- `{{ test.name }}` in `{{ test.file }}` ({{ test.kind }}): catches {{ test.catches }}
+{% endfor %}
+
+{% endif %}
+{% if plan.no_integration_test %}
+**No integration test:** {{ plan.no_integration_test }}
+
+{% endif %}
+{% if plan.guards %}
+**Existing tests that guard it:** `{{ plan.guards | join("`, `") }}`
+
+{% endif %}
+{% if plan.causes %}
+**Causes**
+
+{% for item in plan.causes %}
+- {{ item.problem }} {{ item.cause }} (`{{ item.file }}`: "{{ item.quote | cell }}") {{ "Test: `" ~ item.test ~ "`." if item.test else "No test: " ~ item.untestable }}
+{% endfor %}
+
+{% endif %}
+{% if plan.sources %}
+**Sources**
+
+{% for source in plan.sources %}
+- {{ source.url }}: {{ source.takeaway }}
+{% endfor %}
+
+{% endif %}
+{% if plan.deviations %}
+**Deviations from the design**
+
+{% for deviation in plan.deviations %}
+- {{ deviation }}
+{% endfor %}
+
+{% endif %}
+{% if plan.weak_points %}
+**Weak points it looked at**
+
+{% for point in plan.weak_points %}
+- {{ point }}
+{% endfor %}
+{% endif %}

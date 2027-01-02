@@ -2,12 +2,14 @@
 
 The Analyst appears three times: it analyses the request, challenges the results of the others and
 keeps the knowledge base. The Product Owner appears twice: it writes the story and keeps the
-project files. The technical design has an attacker in place of the Analyst's challenge. Each has a
-prompt, a model and an effort of its own.
+project files. So does the Architect: it designs and keeps CODE_STANDARDS.md. The technical design
+has an attacker in place of the Analyst's challenge. Each has a prompt, a model and an effort of its
+own.
 
 `writes` and `never_writes` are globs relative to the clone. `{spec}` is the run's spec folder,
 `{acceptance}` stands for the acceptance test globs from `.agent-dev.toml`, `{knowledge}` for
-KNOWLEDGE_BASE.md and `{project}` for PRODUCT.md, DESIGN.md and SPEC.md. The gates enforce them.
+KNOWLEDGE_BASE.md and `{project}` for the files of `target/project_files.py`, such as SPEC.md. The
+gates enforce them.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from agent_dev.target.project_files import is_project_file
 READ = ("Read", "Glob", "Grep")
 EDIT = ("Write", "Edit")
 SHELL = ("Bash", "PowerShell")
+WEB = ("WebSearch", "WebFetch")
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,10 @@ class Role:
 
         return matches(self.writes) and not matches(self.never_writes)
 
+    @property
+    def has_shell(self) -> bool:
+        return any(tool in SHELL for tool in self.tools)
+
 
 ROLES: dict[str, Role] = {
     role.key: role
@@ -78,12 +85,20 @@ ROLES: dict[str, Role] = {
             "dontAsk",
             real=True,
         ),
+        Role(
+            "standards",
+            "ARCHITECT_STANDARDS",
+            "Architect",
+            (*READ, "WebSearch", "WebFetch"),
+            "dontAsk",
+            real=True,
+        ),
         Role("design_attacker", "DESIGN_ATTACKER", "Design attacker", READ, "dontAsk", real=True),
         Role(
             "developer",
             "DEVELOPER",
             "Developer",
-            (*READ, *EDIT, *SHELL),
+            (*READ, *EDIT, *SHELL, *WEB),
             "auto",
             writes=("**",),
             never_writes=(
@@ -95,6 +110,7 @@ ROLES: dict[str, Role] = {
                 ".agent-dev/**",
                 ".claude/**",
             ),
+            real=True,
         ),
         Role(
             "qa",

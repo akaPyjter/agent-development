@@ -16,7 +16,9 @@ HAPPY = [
     *["analyst"] * 3,
     *["product_owner", "challenge_story", "answer_story", "story_reviewer", "files_story"],
     *["architect", "challenge_tech_design", "answer_tech_design", "design_reviewer"],
-    *["developer", "challenge_development", "answer_development", "knowledge_development"],
+    "files_tech_design",
+    *["plan_development", "developer", "challenge_development", "answer_development"],
+    "knowledge_development",
     *["qa", "challenge_qa"],
     "code_reviewer",
 ]
@@ -46,6 +48,7 @@ def test_a_run_ends_with_a_branch_that_holds_the_knowledge_base(start):
     assert "normalize_status() turns every status" in architecture
     assert '"test_sec_1_a_status_from_the_address_never_reaches_the_page"' in architecture
     assert "Security (medium)" in on_branch(run, "PRODUCT.md")
+    assert "**C-1** The tasks and their rules live" in on_branch(run, "CODE_STANDARDS.md")
 
 
 def test_the_architect_sends_the_story_back_and_leaves_a_risk_to_you(start):
@@ -208,14 +211,15 @@ def test_the_design_attacker_has_a_switch_of_its_own(at_story, settings):
 
 
 def test_real_agents_hand_over_what_is_ready(start):
-    """The Analyst, the Product Owner and the Architect are connected, the Developer is not."""
+    """Everything up to the Developer is connected to Claude, QA is not."""
     drive = start(None)
     assert drive.advance().step == Step.APPROVAL
     run = drive.decide("approve")
-    assert (run.question.kind, run.step) == ("handover", Step.DEVELOPMENT)
+    assert (run.question.kind, run.step) == ("handover", Step.QA)
     run = drive.decide("accept")
     assert run.status == Status.DONE
-    assert drive.script.calls == HAPPY[: HAPPY.index("developer")]
+    assert drive.script.calls == HAPPY[: HAPPY.index("qa")]
+    assert "?status=" in on_branch(run, "app.py")
     assert "SEC-1" in on_branch(run, f"{run.spec_dir}/03-tech-design.md")
     assert "## Trust boundaries" in on_branch(run, "ARCHITECTURE.md")
     assert "**K-3**" in on_branch(run, "KNOWLEDGE_BASE.md")

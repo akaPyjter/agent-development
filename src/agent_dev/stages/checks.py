@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import time
+from pathlib import Path
+from xml.etree import ElementTree
 
 from agent_dev.core.models import Check, GateResult
 from agent_dev.stages.base import StageContext
@@ -27,13 +29,38 @@ def _not_run(ctx: StageContext, name: str) -> Check | None:
     return None
 
 
-def run_checks(ctx: StageContext, gate: GateResult, names: tuple[str, ...] = CODE_CHECKS) -> None:
+def run_checks(
+    ctx: StageContext, gate: GateResult, names: tuple[str, ...] = CODE_CHECKS
+) -> list[CaseResult]:
+    """Returns what the tests reported one by one, when the `test` command writes {junit}."""
+    cases: list[CaseResult] = []
     for name in names:
         if check := _not_run(ctx, name):
             gate.checks.append(check)
             continue
-        result = run_command(getattr(ctx.profile, name), ctx.clone, ctx.log_path(name))
+        command, reports = _with_reports(ctx, getattr(ctx.profile, name))
+        result = run_command(command, ctx.clone, ctx.log_path(name))
         gate.add(name, result.ok, result.describe())
+        if name == "test":
+            cases = [case for report in reports for case in _read_report(report)]
+    return cases
+
+
+def _with_reports(ctx: StageContext, command: str) -> tuple[str, list[Path]]:
+    """A file of its own for every {junit}: a command may run more than one test runner."""
+    folder = ctx.store.run_dir(ctx.run.id) / "logs"
+    reports: list[Path] = []
+    while "{junit}" in command:
+        reports.append(folder / f"{time.time_ns()}-{len(reports)}-tests.xml")
+        command = command.replace("{junit}", subprocess.list2cmdline([str(reports[-1])]), 1)
+    return command, reports
+
+
+def _read_report(report: Path) -> list[CaseResult]:
+    try:
+        return read_junit(report) if report.is_file() else []
+    except ElementTree.ParseError:  # the run broke while writing it; the command says more
+        return []
 
 
 def run_acceptance(ctx: StageContext) -> tuple[Check, list[CaseResult]]:

@@ -17,8 +17,8 @@ git switch {{ run.delivered_branch or run.branch }}
 {% if profile.setup %}
 {{ profile.setup }}
 {% endif %}
-{% if profile.test %}
-{{ profile.test }}
+{% if test %}
+{{ test }}
 {% endif %}
 {% if start %}
 {{ start }}
@@ -65,7 +65,7 @@ Acceptance tests, with the application running and `AGENT_DEV_URL` set to its ad
 {% for bug in facts.open_bugs %}
 - Open bug, delivered anyway: {{ bug }}
 {% endfor %}
-{% for note in facts.test_changes %}
+{% for note in facts.developer_notes %}
 - {{ note }}
 {% endfor %}
 {% for line in facts.disagreements %}
@@ -80,7 +80,7 @@ Acceptance tests, with the application running and `AGENT_DEV_URL` set to its ad
 {% for line in facts.open_protections %}
 - Protection {{ line }}
 {% endfor %}
-{% if not (run.skipped_checks or facts.open_bugs or facts.test_changes or facts.disagreements or facts.open_findings or facts.open_risks or facts.open_protections) %}
+{% if not (run.skipped_checks or facts.open_bugs or facts.developer_notes or facts.disagreements or facts.open_findings or facts.open_risks or facts.open_protections) %}
 - None.
 {% endif %}
 

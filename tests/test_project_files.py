@@ -264,6 +264,14 @@ def test_the_developer_may_not_write_them(path):
     assert not ROLES["developer"].may_write(path, "docs/specs/001-x", Profile())
 
 
+def test_the_standards_may_be_kept_under_another_name(tmp_path):
+    (tmp_path / "Conventions.md").write_text("# C\n", encoding="utf-8")
+    assert project_files.STANDARDS.find(tmp_path).name == "Conventions.md"
+    (tmp_path / "CODE_STANDARDS.md").write_text("# C\n", encoding="utf-8")
+    assert project_files.STANDARDS.find(tmp_path).name == "CODE_STANDARDS.md"  # its own name wins
+    assert project_files.is_project_file("coding_standards.md")
+
+
 def test_the_developer_is_told_that_they_are_not_its_own(at_story):
     clone = at_story.store.clone_dir(at_story.id)
     ctx = StageContext(at_story.run, at_story.store, load_profile(clone))

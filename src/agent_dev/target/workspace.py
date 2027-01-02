@@ -11,9 +11,9 @@ import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from agent_dev.core.errors import EnvironmentFailure
 
@@ -39,6 +39,7 @@ NOISE = (
     ".mypy_cache/",
     ".venv/",
     "node_modules/",
+    "/.agent-dev/tmp/",  # results of the Developer's own test runs
 )
 
 
@@ -168,6 +169,58 @@ def restore(clone_dir: Path, commit: str, saved: str | None) -> None:
         git(clone_dir, "reset", "--quiet", "--mixed", commit)
 
 
+# what of a clone's git an agent must not change: commands in it would run as this program
+_KEPT_GIT = ("config", "info", "hooks")
+
+
+@dataclass(frozen=True)
+class GitState:
+    commit: str
+    branch: str  # empty when HEAD is detached
+    files: dict[str, bytes]  # the settings, exclusions and hooks in .git
+
+
+def _git_files(folder: Path) -> dict[str, bytes]:
+    found: dict[str, bytes] = {}
+    for top in _KEPT_GIT:
+        path = folder / top
+        files = [path] if path.is_file() else path.rglob("*") if path.is_dir() else []
+        found |= {f.relative_to(folder).as_posix(): f.read_bytes() for f in files if f.is_file()}
+    return found
+
+
+def git_state(clone_dir: Path) -> GitState:
+    _guard(clone_dir)
+    branch = git(clone_dir, "symbolic-ref", "-q", "HEAD", check=False).stdout.strip()
+    return GitState(head(clone_dir), branch, _git_files(clone_dir / ".git"))
+
+
+def put_back(clone_dir: Path, before: GitState) -> list[str]:
+    """Undo what was done to the git of a clone: settings, hooks, branch and commits.
+
+    Returns what was undone. The files of the clone stay as they are.
+    """
+    _guard(clone_dir)
+    folder, undone = clone_dir / ".git", []
+    now = _git_files(folder)
+    if changed := {n for n in {*now, *before.files} if now.get(n) != before.files.get(n)}:
+        for name in changed:
+            if name in before.files:
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_bytes(before.files[name])
+            else:
+                (folder / name).unlink()
+        undone.append(f"changes to git ({', '.join(sorted(changed))})")
+    branch = git(clone_dir, "symbolic-ref", "-q", "HEAD", check=False).stdout.strip()
+    if before.branch and branch != before.branch:
+        git(clone_dir, "symbolic-ref", "HEAD", before.branch)
+        undone.append("a switch of branch")
+    if head(clone_dir) != before.commit:
+        git(clone_dir, "reset", "--quiet", "--mixed", before.commit)
+        undone.append("commits")
+    return undone
+
+
 def changed_files(clone_dir: Path, since: str) -> dict[str, str]:
     """Path to status (A, M or D) for everything that differs from `since`, untracked included."""
     changes = {}
@@ -188,6 +241,50 @@ def diff(clone_dir: Path, since: str, exclude: list[str]) -> str:
     _add_all(clone_dir, "--intent-to-add")
     left_out = [f":(exclude){path}" for path in exclude]
     return git(clone_dir, "diff", since, "--", ".", *left_out).stdout
+
+
+def changed_lines(
+    clone_dir: Path, since: str, exclude: list[str]
+) -> dict[str, tuple[list[str], list[str]]]:
+    """For every file that differs from `since`: the lines that were added and those removed."""
+    _add_all(clone_dir, "--intent-to-add")
+    left_out = [f":(exclude){path}" for path in exclude]
+    text = git(
+        clone_dir,
+        # your own git settings must not change the shape of the diff
+        *("-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"),
+        *("diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv"),
+        since,
+        "--",
+        ".",
+        *left_out,
+    ).stdout
+    found: dict[str, tuple[list[str], list[str]]] = {}
+    path, in_hunk = "", False
+    for line in text.split("\n"):
+        if line.startswith("diff --git "):
+            path, in_hunk = line.rsplit(" b/", 1)[-1], False
+            found[path] = ([], [])
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line[:1] in "+-" and line:
+            found[path][0 if line[0] == "+" else 1].append(line[1:].rstrip("\r"))
+    return found
+
+
+def file_at(clone_dir: Path, commit: str, path: str) -> str | None:
+    """The file as it was in a commit, or None when it was not there."""
+    result = git(clone_dir, "show", f"{commit}:{path}", check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def files_at(clone_dir: Path, commit: str) -> list[str]:
+    return _lines(clone_dir, "ls-tree", "-r", "--name-only", commit)
+
+
+def all_files(clone_dir: Path) -> list[str]:
+    """Every file of the clone that is or would be committed."""
+    return _lines(clone_dir, "ls-files", "--cached", "--others", "--exclude-standard")
 
 
 def write_patch(clone_dir: Path, since: str, exclude: str, target: Path) -> None:
@@ -226,8 +323,36 @@ def absorb_setup_changes(clone_dir: Path) -> list[str]:
     if modified:
         git(clone_dir, "checkout", "--quiet", "--", *modified)
     untracked = _lines(clone_dir, "ls-files", "--others", "--exclude-standard")
-    _exclude(clone_dir, ["/" + re.sub(r"([*?\[\\])", r"\\\1", path) for path in untracked])
+    _exclude(clone_dir, [_pattern(path) for path in untracked])
     return modified + untracked
+
+
+def _pattern(path: str) -> str:
+    """The line of an exclude file that means this path and no other."""
+    return "/" + re.sub(r"([*?\[\\])", r"\\\1", path)
+
+
+def copy_untracked(source: Path, clone_dir: Path, names: Sequence[str]) -> list[str]:
+    """Copy files that git does not have into the clone, where they are never committed.
+
+    Returns the names that were refused: they are not files inside the repository.
+    """
+    _guard(clone_dir)
+    root = source.resolve()
+    refused = []
+    for name in names:
+        path = PurePosixPath(name.replace("\\", "/"))
+        parts = [part.lower() for part in path.parts]
+        inside = not path.is_absolute() and ".." not in parts and ".git" not in parts
+        inside = inside and not any(":" in part for part in parts)
+        original = root / path
+        if not (inside and original.is_file() and original.resolve().is_relative_to(root)):
+            refused.append(name)
+        elif not (clone_dir / path).exists():  # a tracked file is there already
+            (clone_dir / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, clone_dir / path)
+            _exclude(clone_dir, [_pattern(path.as_posix())])
+    return refused
 
 
 def commit_all(clone_dir: Path, message: str) -> bool:
