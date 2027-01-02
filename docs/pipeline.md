@@ -2,8 +2,9 @@
 
 ## Flow
 
-A gate (◆) carries the number of the stage it follows. After the Product Owner, Architect,
-Developer and QA the [Analyst challenges the result](#the-analyst-challenges-the-others).
+A gate (◆) carries the number of the stage it follows. After the Product Owner, Developer and QA
+the [Analyst challenges the result](#the-analyst-challenges-the-others); the design of the
+Architect is [attacked](#the-design-attacker-and-the-design-reviewer) by a role of its own.
 
 ```
 YOU: repository + name + description
@@ -23,7 +24,8 @@ YOU: repository + name + description
 3. YOU: approve the story, in one look ───────┘
       ▼
 4. Architect ───── story needs a change ──► YOU: back to the PO · build it anyway · abandon
-      ◆ B4  + design reviewer
+      ◆ B4  + design attacker + design reviewer
+      │ ───── a decision of yours, or a serious risk ──► YOU: build it · send it back
       ▼
 5. Developer: code and unit tests ◄───────┐
       ◆ B5                                │ bugs from the QA report
@@ -43,7 +45,8 @@ branch feature/<name> in your repository
 - Your code is not changed until you accept. Accepting adds one branch and touches no file in
   your working tree. Apart from that the program writes only
   [the history of the run](#the-history-of-a-run) into your repository.
-- You can read the technical design in the panel, but the run does not wait for you there.
+- The run waits for you at the technical design only when [it holds something that is yours to
+  decide](#when-you-are-asked).
 - On [full auto](#full-auto) the run answers and accepts in your place.
 
 ## The Analyst
@@ -72,7 +75,7 @@ and checks itself, without ever judging its own text on the same model:
 
 ### The Analyst challenges the others
 
-When a result of the Product Owner, Architect, Developer or QA has passed its gate for the first
+When a result of the Product Owner, Developer or QA has passed its gate for the first
 time, the Analyst questions it: up to four doubts, each with a quote and with what goes wrong if
 the author is mistaken. No doubt is a good result too.
 
@@ -150,6 +153,66 @@ missing. They work like `KNOWLEDGE_BASE.md`: numbered entries, each with a sourc
 - When the Analyst splits an idea that is too big, the later parts go into the backlog.
 - What you write yourself stays as it is. The files reach your repository with the feature branch.
 
+## The Architect
+
+It turns the approved story into the technical design that the Developer builds from. It reads the
+code, the project files and the web, and changes nothing. `stages/tech_design/standard.md` says what
+a good design is, for the Architect and its reviewer alike: built for today's use and designed for a
+hundred times it, safe as built, and as small as the story allows.
+
+- **It stands on the code.** What the design says about today is quoted, or says what was searched
+  for. A line that an interface replaces has to be in its file.
+- **A story that cannot be built goes back,** with the criterion, the proof and the smallest change
+  that would fix it.
+- **Safety is named, not promised.** Every place where something comes in from outside is listed, with
+  its protection or the reason it needs none. A protection `SEC-1`, `SEC-2`, ... names the attack,
+  the control, the place, a test and the requirement of
+  [OWASP ASVS 5.0](https://github.com/OWASP/ASVS) (`stages/tech_design/security.md`). QA has to write
+  a test for each one that can be tested from outside.
+- **Every limit is a number:** what grows, what it costs, up to where it holds and what then.
+- **A new library is checked by the program,** not by an agent: on [deps.dev](https://deps.dev) the
+  package and version must exist, not be deprecated, have no known hole and be at least 7 days old.
+  Only the name and the version are sent. Models invent package names, and attackers register them.
+- **Holes that are there today** are fixed where the feature touches them. The others go into the
+  backlog of `PRODUCT.md`.
+
+### The design attacker and the design reviewer
+
+Before anyone builds the design, the **design attacker** tries to break it on paper: a stranger who
+knows the address, a user who wants another's data, a hundred times the users at once, a restart half
+way, the incident a year later, and what the design adds that nobody needs. It raises at most four
+attacks, each with a quote. The Architect answers every one with a change or with proof, as for the
+challenges of the Analyst, and the gate checks the result again.
+
+The attacker can run on a model of another maker, which sees what Claude does not: pick a `gpt-...`
+model as `DESIGN_ATTACKER_MODEL`. It then runs on the
+[Codex CLI](https://developers.openai.com/codex/cli) with your ChatGPT sign-in, and **the code of the
+repository also goes to OpenAI**. Codex gets no settings, plugins or tools of yours. It runs in a
+sandbox that reads the clone and nothing else, writes nothing and has no network, and the program
+tries that sandbox before every call: when a file beside the clone can be read, nothing is sent.
+`DESIGN_ATTACKER_MODE=off` switches the attacker off.
+
+The **design reviewer** then reads the design as the one who has to build it tomorrow: do the
+functions exist, who else uses what changes, what breaks, what could be simpler, and was an attack
+rejected rightly.
+
+### When you are asked
+
+| In the design | Question |
+|---|---|
+| a new library or outside service, or a change of stored data | The design takes decisions that are yours |
+| a risk rated `high`, or a `high` finding of the reviewer | The design leaves a serious risk open |
+
+You build it like this, or send it back to the Architect with a comment. Otherwise the run goes on.
+
+### ARCHITECTURE.md
+
+In the root of the target repository: **trust boundaries, rules and limits** of the system, which
+every later feature has to keep. It works like the other project files: numbered entries, each with a
+source in the code or in your words, written by code without an extra agent call. The Architect adds
+entries with its design. At delivery the program adds every protection that a passing test of the
+feature shows, with that test as its source. The Developer may not change it.
+
 ## Gates
 
 A gate is code. A failed check blocks; a reviewer only advises unless you set it to `blocking`.
@@ -159,9 +222,9 @@ A gate is code. A failed check blocks; a reviewer only advises unless you set it
 | B0 start | (`core/preflight.py`) | none | the repository has a commit; uncommitted changes are left out only if you agree; `setup` works; lint, build, tests and existing acceptance tests are green before any change |
 | B1 analysis | `analysis` | `01-analysis.md` | `go` carries no major objection; other verdicts give a reason (`too_big`: at least two parts); there is a story unless the verdict is `reject`; statements about the application are quoted, or say what was searched for; rules and results contain no words that cannot be checked, such as "properly"; a check rules on every major correction before it; the last pass decides every correction; no files changed |
 | B2 story | `story` | `02-story.md` | criteria numbered `AC-1`, `AC-2`, ...; each is Given/When/Then and uses no words that cannot be checked; every rule of the analysis has a criterion or a reason why not; out of scope is stated; every UI element has a mockup and a `data-testid` that the mockup holds, in both looks; mockups are listed by their file names, need no script and nothing from outside; the refreshed look is described; SPEC lines name existing criteria and an area; a source was really seen; after a send-back it says what changed; only mockups changed |
-| B4 design | `tech_design` | `03-tech-design.md` | every criterion has a step and a way to check it; named files exist or are marked as new; no files changed |
+| B4 design | `tech_design` | `03-tech-design.md` | facts about the code are quoted or searched; every criterion has a step and a way to check it; steps and files match; named files exist or are marked as new; every decision names what it turned down; every entrance has a protection or a reason; every protection has a step and a test; every limit is a number; new libraries are sound; no words such as "robust" or "best practices" in what is to be built; sources were really seen; a story sent back is proven; no files changed |
 | B5 development | `development` | `04-development.md` | there are changes, only in allowed files; `README.md` and `CLAUDE.md` exist; lint, build and tests are green |
-| B6 QA | `qa` | `05-qa.md` | only acceptance tests and screenshots changed; lint and build are green; acceptance tests are green; nothing skipped; every criterion has a screenshot, or a passing test with its number in the name that was not there before the feature |
+| B6 QA | `qa` | `05-qa.md` | only acceptance tests and screenshots changed; lint and build are green; acceptance tests are green; nothing skipped; every criterion has a screenshot, or a passing test with its number in the name that was not there before the feature; every protection of the design that has a test has one of its own (`test_sec_1_...`) |
 | B7 delivery | `delivery` | `06-delivery.md` | everything is committed; lint, build, tests and acceptance tests on the final commit |
 
 - A rejected result goes back to its author, in the same session, at most `MAX_GATE_FIXES` times.
@@ -206,14 +269,16 @@ role see it.
 | The Analyst advises against building this | explain and analyse again · build it anyway | has it built anyway, unless the application does it already |
 | The Analyst sees more than one story | build the first part now (the others go into the backlog) · change the request and analyse again | builds the first part |
 | Approve story version N? | approve, in the current or the refreshed look · send back with comments | approves, in the current look |
-| The Architect says the story needs a change | send back to the Product Owner · build it anyway | sends it back once, then builds it anyway |
+| The Architect says the story needs a change | send back to the Product Owner · build it anyway (the Architect then designs the whole story, with what cannot be met as a `high` risk) | sends it back once, then builds it anyway |
+| The design takes decisions that are yours | build it like this · send back to the Architect | builds it like this |
+| The design leaves a serious risk open | build it like this · send back to the Architect | has the risks designed out once, then builds it |
 | The Developer (or QA) has a question | answer | tells the role to decide itself, twice |
 | QA still finds bugs after N rounds | allow more rounds · deliver with open bugs | delivers with open bugs |
 | The result did not pass the gate | try again, with an optional note | tries again, twice |
 | The final checks did not pass | send back to the Developer | sends it back, twice |
 | Accept the result? | accept and create the branch · send back with comments | accepts |
 | Agent call limit reached | allow more calls | allows them once |
-| Real agents go no further yet | create a branch with what is ready: analysis, story, mockups and the files | creates the branch |
+| Real agents go no further yet | create a branch with what is ready: analysis, story, mockups, the technical design and the files | creates the branch |
 
 Every question also offers **Abandon the run**.
 
@@ -239,7 +304,7 @@ above says what it answers in your place (`FULL_AUTO` in `core/flow.py`).
 
 | Status | Cause | What you do |
 |---|---|---|
-| `paused` | plan usage limit | **Resume** after the reset |
+| `paused` | usage limit of the Claude plan, or of the ChatGPT plan for a GPT model | **Resume** after the reset |
 | `failed` | environment: setup, git, the application did not start, a file is locked | fix it, **Try again** |
 | `running`, no worker | the worker was stopped or crashed | **Resume** |
 | `stopped` | the next role is not connected to Claude yet | pick a simulated scenario |
@@ -257,11 +322,12 @@ was not carried out to its end is carried out again, and you are not asked twice
 ├─ PRODUCT.md               goal and backlog
 ├─ DESIGN.md                how it looks
 ├─ SPEC.md                  how it behaves
+├─ ARCHITECTURE.md          trust boundaries, rules and limits
 └─ docs/specs/003-<feature>/
    ├─ 01-analysis.md       verdict, story with rules and examples, your answers, how it was checked
    ├─ 02-story.md          story, criteria, version and your approval
    ├─ mockups/*.html
-   ├─ 03-tech-design.md    design, risks, sources, reviewer findings
+   ├─ 03-tech-design.md    design, protections, limits, risks, sources, attacks and findings
    ├─ 04-development.md    what the Developer did, turn by turn
    ├─ 05-qa.md             every criterion and every bug, turn by turn
    ├─ screenshots/*.png    QA evidence
@@ -342,12 +408,14 @@ acceptance_tests = ["tests/acceptance/**"]
 | Product Owner | read, write, edit, web search and fetch of found pages | `mockups/` | `dontAsk` |
 | Product Owner, when it keeps the project files | read | nothing | `dontAsk` |
 | Architect | read, web search and fetch | nothing | `dontAsk` |
+| Design attacker | read | nothing | `dontAsk`, or the sandbox of Codex |
 | Developer | read, write, edit, shell | the clone, except acceptance tests, stage files, the four files in its root, `.agent-dev.toml`, `.agent-dev/`, `.claude/` | `auto` |
 | QA | read, write, edit, shell | acceptance tests, `screenshots/` | `auto` |
 | Three reviewers | read | nothing | `dontAsk` |
 
 The gates enforce what each role may write. Tool lists and permission modes take effect when a
-role is connected to Claude. Today those are the Analyst, the Product Owner and the story reviewer.
+role is connected to Claude. Today those are the Analyst, the Product Owner, the Architect, the story
+and design reviewers, and the design attacker.
 
 ## Limits
 
@@ -359,6 +427,6 @@ role is connected to Claude. Today those are the Analyst, the Product Owner and 
 | `MAX_DEV_QA_ROUNDS` | Developer-QA rounds before you are asked | 3 |
 | `AGENT_TIMEOUT_MINUTES` | time limit of one agent call (used by real agents) | 45 |
 
-A run without corrections takes 19 calls when the Analyst challenges three of four results: 3 passes
-of the Analyst, 4 roles, 4 challenges with 3 answers, 1 update of the knowledge base, 1 of the project
+A run without corrections takes 19 calls when three of four results are challenged: 3 passes of
+the Analyst, 4 roles, 4 challenges with 3 answers, 1 update of the knowledge base, 1 of the project
 files and 3 reviewers.

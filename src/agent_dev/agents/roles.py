@@ -2,7 +2,8 @@
 
 The Analyst appears three times: it analyses the request, challenges the results of the others and
 keeps the knowledge base. The Product Owner appears twice: it writes the story and keeps the
-project files. Each has a prompt, a model and an effort of its own.
+project files. The technical design has an attacker in place of the Analyst's challenge. Each has a
+prompt, a model and an effort of its own.
 
 `writes` and `never_writes` are globs relative to the clone. `{spec}` is the run's spec folder,
 `{acceptance}` stands for the acceptance test globs from `.agent-dev.toml`, `{knowledge}` for
@@ -69,7 +70,15 @@ ROLES: dict[str, Role] = {
             real=True,
         ),
         Role("product_files", "PRODUCT_OWNER_FILES", "Product Owner", READ, "dontAsk", real=True),
-        Role("architect", "ARCHITECT", "Architect", (*READ, "WebSearch", "WebFetch"), "dontAsk"),
+        Role(
+            "architect",
+            "ARCHITECT",
+            "Architect",
+            (*READ, "WebSearch", "WebFetch"),
+            "dontAsk",
+            real=True,
+        ),
+        Role("design_attacker", "DESIGN_ATTACKER", "Design attacker", READ, "dontAsk", real=True),
         Role(
             "developer",
             "DEVELOPER",
@@ -96,7 +105,7 @@ ROLES: dict[str, Role] = {
             writes=("{acceptance}", "{spec}/screenshots/**"),
         ),
         Role("story_reviewer", "STORY_REVIEWER", "Story reviewer", READ, "dontAsk", real=True),
-        Role("design_reviewer", "DESIGN_REVIEWER", "Design reviewer", READ, "dontAsk"),
+        Role("design_reviewer", "DESIGN_REVIEWER", "Design reviewer", READ, "dontAsk", real=True),
         Role("code_reviewer", "CODE_REVIEWER", "Code reviewer", READ, "dontAsk"),
     )
 }

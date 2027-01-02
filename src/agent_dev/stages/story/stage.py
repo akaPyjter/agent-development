@@ -14,6 +14,7 @@ from agent_dev.stages.base import (
     StageContext,
     Turn,
     check_allowed_files,
+    check_sources,
     feature_brief,
 )
 from agent_dev.stages.challenges import disagreements
@@ -128,18 +129,12 @@ class StoryStage(Stage):
         _check_rules(ctx, gate, output)
         _check_mockups(ctx, gate, output)
         _check_afterwards(ctx, gate, output)
-        self._check_sources(ctx, gate, output)
+        check_sources(ctx, gate, [source.url for source in output.sources])
         if ctx.run.iterations.get(self.key) and ctx.run.feedback.get(self.key):
             gate.add("says what changed", bool(output.changes))
         check_allowed_files(ctx, gate, "product_owner", ctx.changes(self.document))
         if gate.passed and (removed := _remove_unlisted(ctx, output)):
             gate.notes.append(f"Mockups removed that the story does not list: {', '.join(removed)}")
-
-    def _check_sources(self, ctx: StageContext, gate: GateResult, story: Story) -> None:
-        """A source is a page that a search returned or that you named, not one from memory."""
-        seen = set(ctx.run.progress.pages)
-        unseen = [source.url for source in story.sources if address(source.url) not in seen]
-        gate.add("every source was seen", not unseen, ", ".join(unseen))
 
     def outcome(self, ctx: StageContext, output: Story, gate: GateResult) -> Outcome:
         challenges = ctx.output(f"challenge-{self.key}", gate.iteration, Challenges)

@@ -40,7 +40,29 @@ def test_a_run_ends_with_a_branch_that_holds_the_knowledge_base(start):
     analysis = on_branch(run, f"{run.spec_dir}/01-analysis.md")
     assert "**2.1** (minor)" in analysis and "**Applied** in the last pass" in analysis
     delivery = on_branch(run, f"{run.spec_dir}/06-delivery.md")
-    assert "Challenge of the Analyst that the author rejected: development" in delivery
+    assert "Challenge that the author rejected: development" in delivery
+    # a protection with a passing test is a rule of the system from now on
+    architecture = on_branch(run, "ARCHITECTURE.md")
+    assert "normalize_status() turns every status" in architecture
+    assert '"test_sec_1_a_status_from_the_address_never_reaches_the_page"' in architecture
+    assert "Security (medium)" in on_branch(run, "PRODUCT.md")
+
+
+def test_the_architect_sends_the_story_back_and_leaves_a_risk_to_you(start):
+    drive = start("design")
+    drive.advance()
+    run = drive.decide("approve")
+    assert (run.question.kind, run.step) == ("design_change", Step.TECH_DESIGN)
+    assert "AC-5" in run.question.message
+    run = drive.decide("back_to_po")
+    assert (run.question.kind, run.step) == ("approval", Step.APPROVAL)
+    run = drive.decide("approve")
+    assert (run.question.kind, run.step) == ("design_risk", Step.TECH_DESIGN)
+    assert "Open risk: Anyone who reaches the page" in run.question.message
+    run = drive.decide("rework", "Keep it small, but say what it costs.")
+    assert run.step == Step.ACCEPTANCE
+    document = drive.document("03-tech-design.md")
+    assert "Revised after your comment: The design was sent back: Keep it small" in document
 
 
 def test_only_the_first_pass_asks_and_the_answers_are_worked_in(start):
@@ -170,22 +192,32 @@ def test_a_pause_never_repeats_a_finished_call(at_story, call, problem):
 
 
 def test_without_challenges_nothing_is_asked(at_story, settings):
-    settings(ANALYST_CHALLENGE_MODE="off")
+    settings(ANALYST_CHALLENGE_MODE="off", DESIGN_ATTACKER_MODE="off")
     at_story.advance()
     assert at_story.decide("approve").step == Step.ACCEPTANCE
     without = [call for call in HAPPY[3:] if not call.startswith(("challenge", "answer"))]
     assert at_story.script.calls == without
 
 
+def test_the_design_attacker_has_a_switch_of_its_own(at_story, settings):
+    settings(ANALYST_CHALLENGE_MODE="off")
+    at_story.advance()
+    assert at_story.decide("approve").step == Step.ACCEPTANCE
+    asked = [call for call in at_story.script.calls if call.startswith("challenge")]
+    assert asked == ["challenge_tech_design"]
+
+
 def test_real_agents_hand_over_what_is_ready(start):
-    """The Analyst and the Product Owner are connected to Claude, the Architect is not."""
+    """The Analyst, the Product Owner and the Architect are connected, the Developer is not."""
     drive = start(None)
     assert drive.advance().step == Step.APPROVAL
     run = drive.decide("approve")
-    assert (run.question.kind, run.step) == ("handover", Step.TECH_DESIGN)
+    assert (run.question.kind, run.step) == ("handover", Step.DEVELOPMENT)
     run = drive.decide("accept")
     assert run.status == Status.DONE
-    assert drive.script.calls == HAPPY[: HAPPY.index("architect")]
+    assert drive.script.calls == HAPPY[: HAPPY.index("developer")]
+    assert "SEC-1" in on_branch(run, f"{run.spec_dir}/03-tech-design.md")
+    assert "## Trust boundaries" in on_branch(run, "ARCHITECTURE.md")
     assert "**K-3**" in on_branch(run, "KNOWLEDGE_BASE.md")
     assert "**Verdict: go**" in on_branch(run, f"{run.spec_dir}/01-analysis.md")
     assert "Approved by you on" in on_branch(run, f"{run.spec_dir}/02-story.md")

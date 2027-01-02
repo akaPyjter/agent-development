@@ -18,6 +18,14 @@
 {% endfor %}
 
 {% endif %}
+{% if protections and turn.output.results %}
+| Protection | Attack | Passing tests |
+|---|---|---|
+{% for protection in protections %}
+| {{ protection.id }} | {{ protection.attack | cell }} | {{ evidence[turn.number].tests.get(protection.id, []) | join(", ") | cell }} |
+{% endfor %}
+
+{% endif %}
 {% for bug in turn.output.bugs %}
 ### Bug: {{ bug.title }}{{ " (" ~ bug.criterion ~ ")" if bug.criterion else "" }}
 

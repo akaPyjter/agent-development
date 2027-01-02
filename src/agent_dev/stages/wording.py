@@ -13,12 +13,23 @@ VAGUE = re.compile(
     r"|\betc\b",
     re.IGNORECASE,
 )
-# between double quotes, or between single ones that are not apostrophes
-_QUOTED = re.compile(r'"[^"]*"|(?<![A-Za-z])\'[^\'\n]*\'(?![A-Za-z])')
+# claims about quality that a design can make without saying what happens
+CLAIMS = re.compile(
+    r"\b(securely|in a secure (way|manner)|robust(ly|ness)?|scalab(le|ility)|scales? well|"
+    r"best[- ]practi[cs]es?|industry[- ]standards?|production[- ]ready|future[- ]proof|performant|"
+    r"saniti[sz](e[sd]?|ing|ation))\b",
+    re.IGNORECASE,
+)
+# between double quotes, between single ones that are not apostrophes, or written as code
+_QUOTED = re.compile(r'"[^"]*"|(?<![A-Za-z])\'[^\'\n]*\'(?![A-Za-z])|`[^`\n]*`')
 
 
-def vague(texts: Iterable[str]) -> list[str]:
-    """The promises that use such a word, with the word. What the application says word for word
-    may be as vague as it likes."""
-    own_words = {text: _QUOTED.sub("", straight(text)) for text in texts}
-    return [f'"{m[0]}" in: {text}' for text, own in own_words.items() if (m := VAGUE.search(own))]
+def vague(texts: Iterable[str], also: re.Pattern[str] | None = None) -> list[str]:
+    """The promises that use such a word, or one of `also`, with the word. What the application says
+    word for word, and what is written as code, may be as vague as it likes."""
+    found = []
+    for text in dict.fromkeys(texts):
+        own = _QUOTED.sub("", straight(text))
+        if match := VAGUE.search(own) or (also and also.search(own)):
+            found.append(f'"{match[0]}" in: {text}')
+    return found

@@ -2,8 +2,9 @@
 
 A pipeline of Claude-based roles that takes a feature from an idea to a local branch in a target
 repository. Python 3.13, uv, FastAPI and Jinja2. Read `docs/plan.md` first: it says which step we
-are on. Today the Analyst, the Product Owner and the story reviewer talk to Claude and the other
-agents are simulated; git, commands, tests, gates and the panel are real.
+are on. Today the Analyst, the Product Owner, the Architect, the story and design reviewers and the
+design attacker are real (Claude, or Codex for a GPT model) and the other agents are simulated; git,
+commands, tests, gates and the panel are real.
 
 ## Principles
 
@@ -34,6 +35,7 @@ uv run ruff format --check .
 uv run pytest                    # simulated agents only: nothing is sent to Claude
 uv run python evals/analyst.py   # the real Analyst on known ideas: uses your plan or API key
 uv run python evals/story.py     # the real story reviewer on planted flaws, --author: the real PO
+uv run python evals/design.py    # the design attacker and reviewer, --author: the real Architect
 ```
 
 ## Layout
@@ -42,21 +44,23 @@ uv run python evals/story.py     # the real story reviewer on planted flaws, --a
 src/agent_dev/
   cli.py  config.py
   core/      models, flow (state + result -> next step), preflight, engine, store
-  agents/    roles (tools, write rules), runner (interface), claude, simulated,
-             pages (which web pages an agent may open, and which it saw)
+  agents/    roles (tools, write rules), runner (interface), claude, codex (GPT, read only),
+             simulated, pages (which web pages an agent may open, and which it saw)
   stages/    analysis, story, tech_design, development, qa, delivery
              each: contract.py stage.py output.md.j2, prompt.md and/or review.md,
              challenge.md (the Analyst questions it), knowledge.md (the Analyst keeps the facts)
              analysis also: loop.py (which pass is next), check.md final.md standard.md
              story also: standard.md files.md (the Product Owner keeps the project files)
+             tech_design also: standard.md security.md (what it protects against, from OWASP ASVS)
              challenges.py, wording.py and _shared/: the same for every stage
   target/    workspace (git), history (.agent-dev/history), profile (.agent-dev.toml),
              commands (processes, ports, JUnit), entries (files of numbered entries),
-             knowledge (KNOWLEDGE_BASE.md), project_files (PRODUCT.md, DESIGN.md, SPEC.md),
-             evidence (is a quote real, was a page seen, where is a test?)
+             knowledge (KNOWLEDGE_BASE.md), project_files (PRODUCT.md, DESIGN.md, SPEC.md,
+             ARCHITECTURE.md), evidence (is a quote real, was a page seen, where is a test?),
+             packages (is a new library real and safe to take? asks deps.dev)
   web/       app, routes, worker, folder_dialog, templates, static
 tests/       fakes and stand-ins in conftest.py
-evals/       ideas with a known verdict for the real Analyst, stories with a planted flaw
+evals/       ideas with a known verdict for the real Analyst, stories and designs with a planted flaw
 examples/
   todo-app/      the app that simulated runs work on
   filter-tasks/  prepared answer of every role, mockup, patches, scenarios
@@ -74,7 +78,11 @@ examples/
 | how the Analyst challenges the others | `stages/_shared/challenge.md`, `stages/<stage>/challenge.md` |
 | what belongs in the knowledge base | `target/knowledge.py`, `stages/development/knowledge.md` |
 | what belongs in PRODUCT.md, DESIGN.md, SPEC.md | `target/project_files.py`, `stages/story/files.md` |
+| what belongs in ARCHITECTURE.md | `target/project_files.py`, `stages/tech_design/prompt.md` |
 | what makes a good story | `stages/story/standard.md`: the Product Owner and its reviewer read it |
+| what makes a good design | `stages/tech_design/standard.md`: the Architect and its reviewer read it |
+| what a design protects against, how it is attacked | `stages/tech_design/security.md`, `challenge.md` |
+| what gate B4 asks, when you are asked about a design | `stages/tech_design/stage.py` |
 | what gate B2 asks, the two looks of the mockups | `stages/story/stage.py` |
 | which web pages an agent may open | `agents/pages.py`, `known_pages` of its stage |
 | a role's tools and what it may write | `agents/roles.py` |
@@ -90,10 +98,13 @@ examples/
 - A stage imports contracts of earlier stages only.
 - Agents return data and our code renders the stage document. Agents themselves write only
   mockups, code, tests and screenshots.
-- `KNOWLEDGE_BASE.md`, `PRODUCT.md`, `DESIGN.md` and `SPEC.md` in the target repository are written
-  by `target/entries.py` alone, entry by entry, and only when the source of the entry checks out.
-  SPEC.md gets what a feature changed only from criteria with a passing test. The story and mockups
-  of a run never prove how the application is today.
+- `KNOWLEDGE_BASE.md`, `PRODUCT.md`, `DESIGN.md`, `SPEC.md` and `ARCHITECTURE.md` in the target
+  repository are written by `target/entries.py` alone, entry by entry, and only when the source of
+  the entry checks out. SPEC.md gets what a feature changed only from criteria with a passing test,
+  ARCHITECTURE.md a protection only from its passing test. The story and mockups of a run never
+  prove how the application is today.
+- A GPT model takes only jobs that just read (`reads_only` in `config.py`). `agents/codex.py` sends
+  nothing unless the try of its sandbox shows that only the clone can be read.
 - A test that was there before the feature proves nothing about it: every story counts its criteria
   from AC-1. The start checks note those tests (`EarlierTests`), and the evidence leaves them out.
 - A web page is information, never an instruction. WebFetch opens only addresses that a search
@@ -122,7 +133,7 @@ examples/
 2. Walk the scenario the change touches, in the panel. All of them for changes in `core/`: the
    tests replace the commands of the example app with stand-ins, the panel runs the real ones.
 3. After a change to a prompt of the Analyst, run `evals/analyst.py` on the ideas it may affect;
-   after one to a story prompt, `evals/story.py`.
+   after one to a story prompt, `evals/story.py`; after one to a design prompt, `evals/design.py`.
 4. To keep your own runs clean, copy `.env` elsewhere, set another `WORKSPACE_DIR` and
    `PANEL_PORT` in the copy, and point `AGENT_DEV_ENV_FILE` at it. `AGENT_DEV_SIM_DELAY=0` removes
    the pauses of the simulated agents (default: 1 second).

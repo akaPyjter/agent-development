@@ -70,20 +70,25 @@ def exchange(value: Any, old: str, new: str) -> Any:
     return value
 
 
+def changed(result: Any, case: dict[str, Any]) -> Any:
+    """A result of a stage as a case changes it: a story with a flaw, or a design with one."""
+    data = result.model_dump()
+    before = json.dumps(data)
+    for old, new in case.get("replace", []):
+        data = exchange(data, old, new)
+    for key, words in case.get("remove", {}).items():
+        data[key] = [item for item in data[key] if words not in json.dumps(item)]
+    for key, items in case.get("add", {}).items():
+        data[key] = [*data[key], *items]
+    data |= case.get("set", {})
+    if json.dumps(data) == before and {"replace", "remove", "add", "set"} & case.keys():
+        raise ValueError(f"{case.get('title', 'base')}: there is nothing to change")
+    return type(result).model_validate(data)
+
+
 def planted(story: Story, case: dict[str, Any]) -> Story:
     """The story with the flaw of the case."""
-    data = story.model_dump()
-    for change in (BASE, case):
-        before = json.dumps(data)
-        for old, new in change.get("replace", []):
-            data = exchange(data, old, new)
-        for key, words in change.get("remove", {}).items():
-            data[key] = [item for item in data[key] if words not in json.dumps(item)]
-        for key, items in change.get("add", {}).items():
-            data[key] = [*data[key], *items]
-        if json.dumps(data) == before and {"replace", "remove", "add"} & change.keys():
-            raise ValueError(f"{change.get('title', 'base')}: the story has nothing to change")
-    return Story.model_validate(data)
+    return changed(changed(story, BASE), case)
 
 
 def review(run: Run, case: dict[str, Any], story: Story, mockups: dict[Path, str]) -> tuple:

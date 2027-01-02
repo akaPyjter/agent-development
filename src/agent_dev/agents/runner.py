@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel
 
 from agent_dev.agents.roles import Role
 
-# work: the author's own job | answer: its reply to the Analyst's challenges
+# work: the author's own job | answer: its reply to the challenges
 # knowledge, files: keeping the files of the repository
 Part = Literal["work", "answer", "challenge", "review", "knowledge", "files"]
 
@@ -45,6 +45,28 @@ class AgentResult:
     cost_usd: float = 0.0  # of the whole session, with the calls before this one
     note: str = ""  # something you should see in the run's events
     pages: tuple[str, ...] = ()  # of the web, that it may name as a source
+
+
+def form_of(model: type[BaseModel]) -> dict[str, Any]:
+    """The JSON schema of an answer, without the titles that only repeat the names.
+
+    It travels on a command line, where Windows allows 32,767 characters.
+    """
+
+    def untitled(value: Any) -> Any:
+        if isinstance(value, list):
+            return [untitled(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        kept = {}
+        for key, item in value.items():
+            if key in ("properties", "$defs"):  # their keys are names, not keywords
+                kept[key] = {name: untitled(sub) for name, sub in item.items()}
+            elif key != "title":
+                kept[key] = untitled(item)
+        return kept
+
+    return untitled(model.model_json_schema())
 
 
 class AgentRunner(Protocol):

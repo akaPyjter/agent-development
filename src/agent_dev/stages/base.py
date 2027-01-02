@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,8 +19,9 @@ from agent_dev.config import Settings, load_settings
 from agent_dev.core.flow import Outcome
 from agent_dev.core.models import Challenges, DecisionRecord, GateResult, Review, Run
 from agent_dev.core.store import Store
+from agent_dev.stages import challenges
 from agent_dev.target import knowledge, project_files
-from agent_dev.target.evidence import addresses, is_quoted
+from agent_dev.target.evidence import address, addresses, is_quoted
 from agent_dev.target.knowledge import KnowledgeChange, KnowledgeReport, KnowledgeUpdate
 from agent_dev.target.profile import Profile
 from agent_dev.target.workspace import changed_files, diff, drop_noise
@@ -139,6 +140,7 @@ class Stage:
     key: str
     role: str | None = None  # None: the stage has no author, only checks and a reviewer
     reviewer: str | None = None
+    challenger: str = "challenger"  # the role that questions the result, see `challenge.md`
     output_model: type[BaseModel] | None = None  # how the result is kept
     report_model: type[BaseModel] = KnowledgeReport  # what `keep` saves
     gate_id: str
@@ -187,10 +189,14 @@ class Stage:
     def wants_review(self, output: Any) -> bool:
         return True
 
-    # A stage whose folder has a `challenge.md` is challenged by the Analyst, once per run.
+    # A stage whose folder has a `challenge.md` is challenged once per run, by the Analyst unless
+    # the stage names another `challenger`.
 
     def wants_challenge(self, output: Any) -> bool:
         return (self.folder / "challenge.md").is_file()
+
+    def challenge_prompt(self) -> str:
+        return challenges.prompt(self.folder)
 
     def challenge_task(self, ctx: StageContext) -> str:
         document = f"The result to challenge is `{ctx.run.spec_dir}/{self.document}`."
@@ -309,6 +315,18 @@ def check_allowed_files(
     )
     detail = f"the {ROLES[role].title} may not change: {', '.join(forbidden)}" if forbidden else ""
     gate.add("only allowed files changed", not forbidden, detail)
+
+
+def check_sources(ctx: StageContext, gate: GateResult, urls: Iterable[str]) -> None:
+    """A source is a page that a search returned or that you named, not one from memory."""
+    seen = set(ctx.run.progress.pages)
+    unseen = [url for url in urls if address(url) not in seen]
+    gate.add("every source was seen", not unseen, ", ".join(unseen))
+
+
+def is_proven(root: Path, file: str, quote: str, searched: str) -> bool:
+    """A quote that is in its file, or, for what does not exist, where it was searched for."""
+    return is_quoted(root, file, quote) or bool(not quote and searched.strip())
 
 
 def check_findings(root: Path, review: Review) -> Review:

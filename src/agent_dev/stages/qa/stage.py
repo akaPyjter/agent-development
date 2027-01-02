@@ -15,6 +15,7 @@ from agent_dev.stages.base import (
 from agent_dev.stages.checks import run_acceptance, run_checks
 from agent_dev.stages.qa.contract import Evidence, QaReport
 from agent_dev.stages.story.contract import Story
+from agent_dev.stages.tech_design.contract import Protection, TechDesign
 from agent_dev.target.commands import CaseResult, app_server, free_port
 from agent_dev.target.evidence import mentions
 
@@ -36,6 +37,12 @@ def _collect(
     return Evidence(tests=tests, screenshots=screenshots)
 
 
+def _testable(ctx: StageContext) -> list[Protection]:
+    """The protections of the design that the running application has to show."""
+    design = ctx.output("tech_design", ctx.run.iterations.get("tech_design", 0), TechDesign)
+    return [p for p in design.protections if p.test.strip()] if design else []
+
+
 class QaStage(Stage):
     key = "qa"
     role = "qa"
@@ -47,15 +54,15 @@ class QaStage(Stage):
         # The Developer's report is left out on purpose: QA judges the result, not the story told.
         spec = ctx.run.spec_dir
         globs = ", ".join(f"`{glob}`" for glob in ctx.profile.acceptance_tests)
-        return "\n\n".join(
-            [
-                feature_brief(ctx),
-                f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`.",
-                f"Write acceptance tests under {globs}. Save screenshots under "
-                f"`{spec}/screenshots/`.",
-                feature_diff(ctx),
-            ]
-        )
+        parts = [
+            feature_brief(ctx),
+            f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`.",
+            f"Write acceptance tests under {globs}. Save screenshots under `{spec}/screenshots/`.",
+        ]
+        if protections := _testable(ctx):
+            lines = "\n".join(f"- {p.id}: {p.test}" for p in protections)
+            parts.append(f"Each protection of the design needs a test of its own:\n{lines}")
+        return "\n\n".join([*parts, feature_diff(ctx)])
 
     def wants_challenge(self, output: QaReport) -> bool:
         return output.verdict == "ok"  # bugs go to the Developer at once
@@ -84,7 +91,8 @@ class QaStage(Stage):
 
         check, cases = run_acceptance(ctx)
         ctx.clean_up_after_checks(changes, self.document)
-        evidence = _collect(ctx, wanted, cases, output)
+        protections = [protection.id for protection in _testable(ctx)]
+        evidence = _collect(ctx, [*wanted, *protections], cases, output)
         ctx.store.save_output(ctx.run.id, "evidence-qa", gate.iteration, evidence)
 
         if output.verdict == "bugs":
@@ -105,6 +113,9 @@ class QaStage(Stage):
         ]
         proven = "every criterion has a new test or a screenshot"
         gate.add(proven, not unproven, ", ".join(unproven))
+        if protections:  # a screenshot cannot show that an attack fails
+            untested = [p for p in protections if not evidence.tests.get(p)]
+            gate.add("every protection has a new test", not untested, ", ".join(untested))
 
     def outcome(self, ctx: StageContext, output: QaReport, gate: GateResult) -> Outcome:
         if output.verdict == "blocked":
@@ -123,4 +134,4 @@ class QaStage(Stage):
             turn.number: ctx.output("evidence-qa", turn.number, Evidence) or Evidence()
             for turn in turns
         }
-        return {"evidence": evidence}
+        return {"evidence": evidence, "protections": _testable(ctx)}

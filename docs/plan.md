@@ -7,8 +7,8 @@ Approved on 26 December 2026. Update the status here when a step is finished.
 | 1 | the working skeleton, with simulated agents | **built** |
 | 2 | Analyst and the connection to Claude | **built** |
 | 3 | Product Owner and story reviewer | **built** |
-| 4 | Architect and design reviewer | next |
-| 5 | Developer | |
+| 4 | Architect and design reviewer | **built** |
+| 5 | Developer | next |
 | 6 | QA and the Developer-QA loop | |
 | 7 | code reviewer and delivery | |
 
@@ -212,6 +212,59 @@ Measured on the example application, with Opus 5.6 and Sonnet 5.6 at medium effo
 - The story of that run had 17 criteria for a filter with three choices: complete, but long, and each
   one costs work later. If it shows in the next steps, tighten `stages/story/standard.md`.
 
+## Step 4: what was built
+
+The Architect and the design reviewer talk to Claude, and a new role, the design attacker, can also
+run on a GPT model through Codex CLI. [pipeline.md](pipeline.md#the-architect) describes how they
+work. `ARCHITECTURE.md` in the target repository, `evals/design.py`, and a seventh scenario,
+`design`.
+
+Decided while building (the first three by the user):
+
+- **One design, attacked by another model,** not two competing designs. Both run on command line
+  sign-ins; no paid API and no Fable.
+- **You are asked only about what is expensive to take back or stays dangerous:** a new library or
+  service, a change of stored data, an open serious risk. Full auto builds it like that.
+- **Holes that are there today are closed where the feature touches them.** The others go into the
+  backlog.
+- **Safety has to be proven.** Every entrance has a protection or a reason, every protection names
+  attack, place and test, and QA writes that test. General words such as "robust" fail the gate.
+- **A hundred times the use is what is designed for, today's is what is built.** Every limit is a
+  number.
+- **New libraries are checked by code** on deps.dev: real, not deprecated, no known hole, at least
+  7 days old.
+- **ARCHITECTURE.md costs no call:** the Architect's answer holds the entries, code writes them.
+- **Codex is fenced in, and the fence is tried before every call.** Of the two sandboxes of Windows
+  only MXC can narrow what is read. A stand-in model server ordered the real `codex exec` to break
+  out, also with a hostile `.codex/config.toml` in the repository: nothing got out or was written.
+- **"Build it anyway" goes back to the Architect** for a design of the whole story. Before, it led to
+  the Developer with no steps.
+
+Measured on the example application, with Opus 5.6 (the Architect at high effort, the others at
+medium) and GPT 6.2 Sol as attacker. API prices are those of Claude: Codex counts against the
+ChatGPT plan.
+
+| Story of the Architect | Calls | Result | API price | Time |
+|---|---|---|---|---|
+| the filter | 4 | ready, 2 protections | $1.24 | 4 min |
+| a choice to remember with nowhere to keep it | 1 | sent back, with two ways out | $0.31 | 30 s |
+| the filter and an import from a web address | 4 | 6 protections; a decision for you (library and outside service) | $2.16 | 7 min |
+
+- The attacker and the reviewer caught the three planted flaws (a value that reaches the page
+  unchecked, a method that does not exist, a cache server nobody needs) and reported nothing serious
+  on the sound design. An attack takes 35 to 55 s, a review 25 to 55 s and $0.21 to $0.36.
+- The gate turned down a library that was 3 days old, and the Architect took an older one.
+- The filter and the import were designed twice. The first time, the attacks led to changes for
+  concurrent toggles, the size of a request and the number of stored tasks. The second import passed
+  the gate at once, and its reviewer had no findings. The plan limit of Claude Pro had stopped the
+  first one before the review.
+- **The designs were long, longer than the code they describe.** After the prompt asked for brevity,
+  the Architect's own text went from 21,000 to 14,000 characters for the filter, and from 25,000 to
+  23,000 with the import. Step 5 will show whether the Developer gains from the length; if not, cut
+  the form.
+- For the import, some of the tests that the Architect asks for need a public web site. Step 6 has
+  to say whether QA may use one.
+
 ## Next steps
 
 On your own repository a run ends at the last role that is already real, so every step gives
@@ -219,7 +272,6 @@ something usable.
 
 | Step | What becomes real | Done when |
 |---|---|---|
-| 4 | **Architect** and design reviewer | the design covers every criterion, and an impossible story is sent back |
 | 5 | **Developer:** `agent-dev doctor` (a short check that `auto` mode does not write outside the clone; planned for step 2, but the Analyst only reads), suggesting `.agent-dev.toml`, copying needed files that are not in git, detecting weakened checks (`noqa`, skipped tests, changed configuration) | the example passes B5, then a small feature on `forex_forecast` |
 | 6 | **QA and the loop:** Playwright CLI, new tests must fail on the old code (an import error does not count) | QA catches a planted bug and passes the correct version |
 | 7 | **Code reviewer and delivery:** trial merge with the current base branch, secret scan, clone cleanup, automatic resume after a limit | a full run on `forex_forecast`, from description to accepted branch |
@@ -235,8 +287,10 @@ Later: a shorter path for small changes, Docker, pull requests, parallel runs.
 ## Risks that remain
 
 - Nobody knows yet how much of a plan's limit a whole run uses, only what the run costs up to the
-  approval of the story (above). Every call shows its tokens and its price in the panel, and the call
-  limit stops a run.
+  design (above): about $4 to $5 at API prices. Every call shows its tokens
+  and its price in the panel, and the call limit stops a run.
+- The permission profiles of Codex are a beta feature. A new version may change them, and then the
+  try before each call stops the run.
 - Only the prompts keep code and names out of the web searches of the Analyst and the Product Owner.
 - `auto` mode is not a hard barrier and Claude Code's sandbox does not work on native Windows.
   Until there is Docker, use trusted repositories only.

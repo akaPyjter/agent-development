@@ -64,6 +64,12 @@ description = "The first implementation loses the filter. QA catches it; round t
 developer = ["dev-with-bug", "dev-fix", "dev-followup"]
 qa = ["qa-bugs", "qa-ok"]
 
+[scenarios.design]
+title = "The Architect needs you"
+description = "The Architect sends the story back once, then leaves a risk for you to decide."
+architect = ["tech-design-blocked", "tech-design-risk", "tech-design-reworked"]
+answer_tech_design = ["answer-tech-design-risk"]
+
 [scenarios.limit]
 title = "Plan limit reached"
 description = "The run pauses before the Developer, as with a used-up plan. Press Resume."

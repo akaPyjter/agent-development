@@ -54,7 +54,7 @@ A turn begins at the clone's current commit (the checkpoint) and goes through ph
 |---|---|---|
 | `work` | the author does the job and returns data that fits the stage's contract. For QA the application runs meanwhile | `gate` |
 | `gate` | code checks the result | failed: `work` again, in the same session. Passed: `challenge` |
-| `challenge` | the Analyst questions the result, once per stage and run | with challenges: `work`, where the author answers. Without: `review` |
+| `challenge` | the Analyst questions the result (for the design, the design attacker does), once per stage and run | with challenges: `work`, where the author answers. Without: `review` |
 | `review` | the reviewer reads the result | `knowledge`, or `work` when a blocking reviewer finds something |
 | `knowledge` | changes to the files the stage keeps (`KNOWLEDGE_BASE.md`; for the story PRODUCT.md, DESIGN.md and SPEC.md) are proposed by an agent, checked and written by code. Delivery writes SPEC.md and the backlog without an agent | `finish` |
 | `finish` | the stage document is rendered from the data, the gate result and your decisions. Everything is committed | |
@@ -79,7 +79,8 @@ which model, is decided by another pure function, `stages/analysis/loop.py`.
 
 | What happens | Result |
 |---|---|
-| plan usage limit | status `paused`; after Resume the interrupted phase repeats |
+| usage limit of the Claude or ChatGPT plan | status `paused`; after Resume the interrupted phase repeats |
+| the sandbox of Codex does not hold, Codex is not installed or not signed in, deps.dev cannot be asked | status `failed`, with what to do; **Try again** repeats the step |
 | setup fails, the application does not start, git fails | status `failed`; **Try again** repeats the step |
 | your decision cannot be carried out, for example because a file is locked | status `failed`; **Try again** carries it out, without asking you again |
 | the worker is killed | the panel offers **Resume**; the new worker brings the clone back to the last snapshot, or to the last commit when it was carrying out a decision |
@@ -124,6 +125,8 @@ For real agents (`agents/claude.py`):
 - The Analyst and the Product Owner may search the web. Their prompts tell them to keep code and
   names out of the search words; nothing enforces that. Remove `WebSearch` in `agents/roles.py` if
   that is not enough.
+- The Architect searches and fetches under the same rules as the Product Owner, and its gate asks
+  that every source it names was seen.
 - The Product Owner also opens pages, but only those that a search returned, that you named, or
   that an earlier version of its story has as a source (`agents/pages.py`, hooks of the Agent SDK).
   An address that it, or a page it read, makes up is refused: it could carry your code away in it. A
@@ -132,6 +135,22 @@ For real agents (`agents/claude.py`):
   feedback repeat what agents wrote. What it came across is the proof for the sources of the story.
 - It writes into the mockups folder of the run and nowhere else: `dontAsk` mode refuses every other
   write. Tried with the real program, as is the refusal of an address that no search returned.
+
+For a GPT model (`agents/codex.py`, only for jobs that just read):
+
+- Codex CLI runs with your ChatGPT sign-in and without your Codex settings, rules, memory, plugins,
+  MCP servers and web search. **What it reads goes to OpenAI.** It gets the short list of environment
+  variables, so no API key of yours.
+- Its commands run in the sandbox of Codex with a permission profile that reads the clone and nothing
+  else, writes nothing and has no network. Before every call the program runs a command in that
+  sandbox that tries to read a file beside the clone. If it can, nothing is sent. On Windows this
+  needs the MXC sandbox of Windows 11; the other Windows sandbox cannot narrow what is read.
+- Tried with the real program and a stand-in model server that ordered it to break out: reading
+  outside the clone (also the login of Codex), writing, `apply_patch`, asking to run outside the
+  sandbox and reaching the network were all refused. A `.codex/config.toml`, skills and an
+  `AGENTS.md` planted in the repository changed nothing.
+- Permission profiles are a beta feature of Codex. A new version may change how they work; the try
+  before every call is there for that.
 
 Planned with the Developer and QA, who get a shell:
 
@@ -163,6 +182,10 @@ Windows.
 | The project files have a call of their own | the story call stays about the story, and the files are kept on a cheaper model |
 | Reviewers advise at first | LLM reviewers reject much correct work, and each false alarm costs a round. Switch one to `blocking` after it has caught planted mistakes and passed correct work |
 | Code is reviewed once, at the end | review in every round is where tokens go |
+| The design is attacked by a role of its own, on a model of another maker if you like | models of different makers find different threats; the attacker is told not to assume access that nobody has |
+| The gate asks the design for proof: quotes, files, entrances, protections with tests, numbers | general promises of safety cannot be checked, and do not help the Developer |
+| A protection becomes a rule in ARCHITECTURE.md only when a test shows it | a rule that nothing proves misleads the next feature |
+| New libraries are checked by code against deps.dev | models invent package names, and attackers register what models invent |
 | Files instead of a database | readable, with one kind of writer per file |
 | History in the target repository | it travels with the code it describes, and this side stays small |
 | Panel without JavaScript | small attack surface; a page refresh is enough |
@@ -190,6 +213,23 @@ For the Product Owner:
   [DESIGN.md](https://github.com/google-labs-code/design.md)
 - Safety on the web: [mitigating jailbreaks and prompt injection](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks),
   [permissions of the Agent SDK](https://code.claude.com/docs/en/agent-sdk/permissions)
+
+For the Architect:
+
+- Safety per task, not in general: [PRECEPT](https://arxiv.org/abs/2611.33519),
+  [MACGen](https://arxiv.org/abs/2608.25457),
+  [threats found by several models](https://arxiv.org/abs/2611.10947)
+- Agents build too much: [Don't Over-Engineer It](https://arxiv.org/abs/2612.04613)
+- [OWASP ASVS 5.0](https://github.com/OWASP/ASVS)
+- Others who do this: [compound engineering](https://github.com/EveryInc/compound-engineering-plugin),
+  [gstack](https://github.com/garrytan/gstack),
+  [agent-skills](https://github.com/addyosmani/agent-skills),
+  [Trail of Bits skills](https://github.com/trailofbits/skills),
+  [secure-by-design](https://github.com/Cy-S3c/secure-by-design-skills),
+  [AWS AI-DLC](https://github.com/awslabs/aidlc-workflows)
+- Codex: [non-interactive mode](https://developers.openai.com/codex/noninteractive),
+  [permissions](https://developers.openai.com/codex/permissions)
+- Libraries: [deps.dev API](https://docs.deps.dev/api/v3/)
 
 For the Analyst:
 

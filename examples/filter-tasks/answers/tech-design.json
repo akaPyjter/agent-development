@@ -1,6 +1,68 @@
 {
   "verdict": "ready",
+  "summary": "The task store filters by status, the start page reads the status from the address and marks the chosen link, and every toggle form carries it along. One value comes from outside, and only three known words are ever used.",
+  "today": [
+    {
+      "text": "The start page renders every task.",
+      "file": "app.py",
+      "quote": "return render(store.all())"
+    },
+    {
+      "text": "A title is escaped where it is put into the page.",
+      "file": "app.py",
+      "quote": "f\"<span>{escape(task.title)}</span></li>\""
+    },
+    {
+      "text": "The tasks live in memory, in one store for everyone.",
+      "file": "app.py",
+      "quote": "store = TaskStore([\"Buy milk\", \"Walk the dog\", \"Read a book\"])"
+    },
+    {
+      "text": "There is no sign-in: whoever reaches the address sees and changes every task.",
+      "searched": "a login, a session or a user in app.py and todos.py"
+    }
+  ],
   "approach": "Filtering belongs to the task store: one method returns the tasks of a status, and an unknown value means all. The start page reads the status from the query string, renders three links and marks the chosen one with aria-current, which the stylesheet highlights. Each toggle form sends the current filter, so the redirect can return to it.",
+  "decisions": [
+    {
+      "id": "AD-1",
+      "decision": "The chosen filter is part of the address, as ?status=.",
+      "why": "It survives a reload and can be shared, without JavaScript or a cookie.",
+      "rejected": [
+        "A cookie: one more thing to protect, and a link would not carry the filter.",
+        "Filtering in the browser: the application has no JavaScript."
+      ],
+      "hard_to_undo": true
+    }
+  ],
+  "interfaces": [
+    {
+      "name": "normalize_status",
+      "signature": "normalize_status(status: str) -> str",
+      "on_bad_input": "Returns 'all' for every value that is not 'active' or 'done'.",
+      "file": "todos.py"
+    },
+    {
+      "name": "TaskStore.by_status",
+      "signature": "by_status(self, status: str) -> list[Task]",
+      "on_bad_input": "An unknown status lists every task.",
+      "file": "todos.py"
+    },
+    {
+      "name": "GET /",
+      "signature": "GET /?status=all|active|done, status optional",
+      "on_bad_input": "Shows every task, with All marked.",
+      "file": "app.py",
+      "replaces": "def home() -> str:"
+    },
+    {
+      "name": "POST /tasks/{task_id}/toggle",
+      "signature": "form field status: str, optional, default 'all'",
+      "on_bad_input": "A missing or unknown value redirects to /.",
+      "file": "app.py",
+      "replaces": "def toggle_task(task_id: int) -> RedirectResponse:"
+    }
+  ],
   "files": [
     {
       "path": "todos.py",
@@ -27,14 +89,24 @@
   ],
   "steps": [
     {
-      "text": "Filter by status in the task store",
+      "text": "Add STATUSES, normalize_status() and TaskStore.by_status(), with unit tests",
+      "files": [
+        "todos.py",
+        "tests/unit/test_filter.py"
+      ],
       "criteria": [
         "AC-2",
         "AC-3"
+      ],
+      "protections": [
+        "SEC-1"
       ]
     },
     {
       "text": "Render the filter links and highlight the chosen one",
+      "files": [
+        "app.py"
+      ],
       "criteria": [
         "AC-1",
         "AC-6"
@@ -42,14 +114,30 @@
     },
     {
       "text": "Show a message when nothing matches",
+      "files": [
+        "app.py"
+      ],
       "criteria": [
         "AC-4"
       ]
     },
     {
-      "text": "Keep the filter when a task is toggled",
+      "text": "Send the filter with each toggle form and redirect back to it",
+      "files": [
+        "app.py"
+      ],
       "criteria": [
         "AC-5"
+      ],
+      "protections": [
+        "SEC-1"
+      ]
+    },
+    {
+      "text": "Describe the filters and how to work on the app",
+      "files": [
+        "README.md",
+        "CLAUDE.md"
       ]
     }
   ],
@@ -79,10 +167,89 @@
       "how": "Screenshot of the filter bar"
     }
   ],
-  "risks": [
-    "The redirect after a toggle changes: adding a task must still return to the start page"
+  "entrances": [
+    {
+      "name": "The status in the address of GET /",
+      "written_by": "anyone who can reach the page, also through a link sent to someone",
+      "protections": [
+        "SEC-1"
+      ]
+    },
+    {
+      "name": "The status field of the toggle form",
+      "written_by": "anyone who can send a request",
+      "protections": [
+        "SEC-1"
+      ]
+    },
+    {
+      "name": "The task id in the toggle address",
+      "written_by": "anyone who can send a request",
+      "harmless_because": "The route takes an int, and an unknown id is answered with 404."
+    }
   ],
-  "sources": [
-    "app.py and todos.py of the target repository"
+  "protections": [
+    {
+      "id": "SEC-1",
+      "attack": "Someone sends a link whose status holds markup. The page writes it into a hidden field, and it runs in the reader's browser.",
+      "control": "normalize_status() turns every status into one of three known words before it is used anywhere.",
+      "where": "todos.py: normalize_status, called by home() and toggle_task()",
+      "test": "Open / with the status '\"><script>alert(1)</script>': the page holds no <script> and marks All.",
+      "asvs": "2.2.1"
+    }
+  ],
+  "growth": [
+    {
+      "what": "Tasks",
+      "cost": "Every page builds one list item for each task that it shows.",
+      "limit": "About 5,000 tasks still render in under a second; long before that the page is too long to use.",
+      "then": "Show the list in parts with ?page=, which the filter links carry along."
+    }
+  ],
+  "failures": [
+    {
+      "case": "The same toggle is sent twice",
+      "result": "The task is open again and nothing else changes, as today."
+    }
+  ],
+  "left_out": [
+    {
+      "what": "Paging",
+      "sign": "A list that is longer than two screens."
+    }
+  ],
+  "risks": [
+    {
+      "severity": "low",
+      "text": "The redirect after a toggle changes: adding a task must still return to the start page"
+    }
+  ],
+  "weaknesses": [
+    {
+      "severity": "medium",
+      "file": "app.py",
+      "quote": "@app.post(\"/tasks\")",
+      "harm": "A page of another site can add or mark tasks through a visitor's browser: the forms carry nothing that it could not send."
+    }
+  ],
+  "architecture": [
+    {
+      "action": "add",
+      "section": "boundaries",
+      "text": "Whoever reaches the address sees and changes every task: there is no sign-in.",
+      "source": "code",
+      "file": "app.py",
+      "quote": "app = FastAPI(title=\"Todo\")",
+      "why": "A later feature must not assume a signed-in user."
+    },
+    {
+      "action": "add",
+      "section": "rules",
+      "text": "What a user typed is escaped with html.escape where it is put into a page.",
+      "source": "code",
+      "file": "app.py",
+      "quote": "f\"<span>{escape(task.title)}</span></li>\"",
+      "why": "A later page could write a title without it."
+    }
   ]
 }

@@ -12,6 +12,10 @@ acceptance tests from the criteria before you judge the code:
 
 Your files must pass the project's lint and build: the Developer may not fix them for you.
 
+The design names protections (`SEC-n`), each with a test. Write that test against the running
+application, with the number in its name (`test_sec_1_...`), and write it so that it would fail
+without the protection.
+
 For what a test cannot judge (looks, layout), save a screenshot in the screenshots folder and name
 it in the result of that criterion. Also try the edge cases of the story, and behaviour next to
 the feature that the diff could have broken.

@@ -10,10 +10,11 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from agent_dev.agents.claude import ClaudeRunner
+from agent_dev.agents.codex import CodexRunner
 from agent_dev.agents.roles import ROLES
 from agent_dev.agents.runner import AgentRequest, AgentResult, AgentRunner, Part
 from agent_dev.agents.simulated import SimulatedRunner
-from agent_dev.config import load_settings
+from agent_dev.config import from_openai, load_settings
 from agent_dev.core.errors import (
     CallLimitReached,
     EnvironmentFailure,
@@ -71,6 +72,8 @@ RECORDED_IN_DOCUMENT = (
     "analysis",
     "approval",
     "design_change",
+    "design",
+    "design_risk",
     "rounds",
     "acceptance",
 )
@@ -436,8 +439,10 @@ class Pipeline:
         return Phase.WORK
 
     def challenge(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
-        """The Analyst questions the first good result of a stage, and the author must answer."""
-        progress, role, name = self.run.progress, ROLES["challenger"], f"challenge-{stage.key}"
+        """The stage's challenger, usually the Analyst, questions the first good result of the
+        stage, and the author must answer."""
+        progress, name = self.run.progress, f"challenge-{stage.key}"
+        role = ROLES[stage.challenger]
         if any(ctx.output(name, number, Challenges) for number in range(1, iteration)):
             return Phase.REVIEW
         asked = ctx.output(name, iteration, Challenges)
@@ -445,24 +450,24 @@ class Pipeline:
             wanted = stage.wants_challenge(self.result(stage, iteration))
             if not wanted or ctx.settings.mode(role.job) != "on":
                 return Phase.REVIEW
-            stage.write(ctx, iteration)  # the Analyst reads the current document
+            stage.write(ctx, iteration)  # the challenger reads the current document
             answer = self.call(
                 role.key,
                 stage,
                 "challenge",
                 iteration,
-                system_prompt=challenges.prompt(stage.folder),
+                system_prompt=stage.challenge_prompt(),
                 task=stage.challenge_task(ctx),
                 output_model=challenges.ChallengeList,
                 label=f"challenges the {ROLES[stage.role].title}",
             ).output
             asked = challenges.numbered(ctx.clone, answer)
             self.store.save_output(self.run.id, name, iteration, asked)
-            self.event(f"The Analyst raised {len(asked.asked)} challenge(s) on {stage.key}")
+            self.event(f"The {role.title} raised {len(asked.asked)} challenge(s) on {stage.key}")
         if not asked.asked or asked.answers:
             return Phase.REVIEW
         progress.answering, progress.attempt = True, 1
-        progress.note = challenges.note_for_author(asked)
+        progress.note = challenges.note_for_author(asked, role.title)
         return Phase.WORK
 
     def take_answers(
@@ -561,10 +566,10 @@ class Pipeline:
 
     # --- one agent call ---
 
-    def runner(self) -> AgentRunner:
+    def runner(self, model: str = "") -> AgentRunner:
         run = self.run
         if not run.scenario:
-            return ClaudeRunner(load_settings())
+            return CodexRunner() if from_openai(model) else ClaudeRunner(load_settings())
         reference = load_profile(self.clone).reference_feature
         return SimulatedRunner(
             EXAMPLES_DIR / str(reference),
@@ -617,15 +622,15 @@ class Pipeline:
                 None,
                 [
                     label or f"{stage.key} {iteration}",
-                    "answers the Analyst" if part == "answer" else "",
+                    f"answers the {ROLES[stage.challenger].title}" if part == "answer" else "",
                     f"attempt {request.attempt}" if request.attempt > 1 else "",
                 ],
             )
         )
-        kind = "simulated" if run.scenario else "Claude"
+        kind = "simulated" if run.scenario else "Codex" if from_openai(request.model) else "Claude"
         self.event(f"{role.title}: {purpose} ({request.model}, {request.effort}, {kind})")
         started = time.monotonic()
-        result = self.runner().run(request)
+        result = self.runner(request.model).run(request)
         run.agent_calls += 1
         run.usage.append(
             CallRecord(

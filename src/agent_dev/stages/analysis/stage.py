@@ -27,6 +27,7 @@ from agent_dev.stages.base import (
     Turn,
     check_read_only,
     feature_brief,
+    is_proven,
 )
 from agent_dev.stages.wording import vague
 from agent_dev.target import knowledge
@@ -227,8 +228,7 @@ def _check_story(ctx: StageContext, gate: GateResult, analysis: Analysis) -> Non
     unproven = [
         fact.text
         for fact in story.today
-        if not is_quoted(ctx.clone, fact.file, fact.quote)
-        and (fact.quote or not fact.searched.strip())
+        if not is_proven(ctx.clone, fact.file, fact.quote, fact.searched)
     ]
     gate.add("facts about the application are quoted or searched", not unproven, _list(unproven))
 

@@ -21,6 +21,11 @@ SUGGESTED_MODELS = (
     "claude-sonnet-5-6",
     "claude-haiku-5-5",
     "claude-fable-5-2",
+    # these run through Codex CLI on your ChatGPT sign-in, and only jobs that just read take them
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
 )
 
 
@@ -39,6 +44,7 @@ class Job:
     modes: tuple[str, ...] = ()
     models: str = ""  # default of its `_MODELS` setting, for a job that uses several in turn
     help: str = ""
+    reads_only: bool = False  # its role has no other tools, so a GPT model can take it
 
 
 JOBS = (
@@ -62,12 +68,15 @@ JOBS = (
         mode="on",
         modes=SWITCH,
         help="on = the author of each stage has to answer them. Up to two more calls per stage. "
-        "Another model than the authors use sees other mistakes",
+        "Another model than the authors use sees other mistakes. The design has an attacker of "
+        "its own",
+        reads_only=True,
     ),
     Job(
         "ANALYST_KNOWLEDGE",
         "Analyst: knowledge base during development",
         model="claude-sonnet-5-6",
+        reads_only=True,
     ),
     Job("PRODUCT_OWNER", "Product Owner"),
     Job(
@@ -75,13 +84,25 @@ JOBS = (
         "Product Owner: project files",
         model="claude-sonnet-5-6",
         help="Keeps PRODUCT.md, DESIGN.md and SPEC.md of the target repository",
+        reads_only=True,
     ),
-    Job("ARCHITECT", "Architect"),
+    Job("ARCHITECT", "Architect", effort="high"),
     Job("DEVELOPER", "Developer"),
     Job("QA", "QA"),
-    Job("STORY_REVIEWER", "Story reviewer", mode="advisory", modes=REVIEW_MODES),
-    Job("DESIGN_REVIEWER", "Design reviewer", mode="advisory", modes=REVIEW_MODES),
-    Job("CODE_REVIEWER", "Code reviewer", mode="advisory", modes=REVIEW_MODES),
+    Job("STORY_REVIEWER", "Story reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
+    Job(
+        "DESIGN_ATTACKER",
+        "Design attacker",
+        model="claude-sonnet-5-6",
+        mode="on",
+        modes=SWITCH,
+        help="Tries to break the design before anyone builds it, and the Architect has to answer. "
+        "A gpt-... model runs through Codex CLI on your ChatGPT sign-in: the code of your "
+        "repository then also goes to OpenAI",
+        reads_only=True,
+    ),
+    Job("DESIGN_REVIEWER", "Design reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
+    Job("CODE_REVIEWER", "Code reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
 )
 
 
@@ -143,6 +164,11 @@ def env_file() -> Path:
     return Path(os.environ.get("AGENT_DEV_ENV_FILE") or PROJECT_ROOT / ".env")
 
 
+def from_openai(model: str) -> bool:
+    """A model that Codex CLI runs, not Claude Code."""
+    return model.startswith("gpt-")
+
+
 def _model_list(value: str) -> list[str]:
     return [model.strip() for model in value.split(",") if model.strip()]
 
@@ -181,6 +207,13 @@ def problems(values: dict[str, str]) -> list[str]:
             f"ANALYST_CHECK_MODELS: {minimum} passes need {checks} different model(s) "
             "other than ANALYST_MODEL"
         )
+    for job in JOBS:
+        key = f"{job.key}_MODELS" if job.models else f"{job.key}_MODEL"
+        if not job.reads_only and any(map(from_openai, _model_list(values[key]))):
+            errors.append(
+                f"{key}: a GPT model can only take a job that just reads, and this writes "
+                "files or uses the web"
+            )
     return errors
 
 

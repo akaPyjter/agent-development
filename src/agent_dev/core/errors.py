@@ -14,10 +14,10 @@ class SessionLost(EnvironmentFailure):
 
 
 class PlanLimitReached(Exception):
-    """The Claude plan has no capacity left until `resets_at`."""
+    """A plan, of Claude or of ChatGPT, has no capacity left until `resets_at`."""
 
-    def __init__(self, resets_at: datetime) -> None:
-        super().__init__(f"Plan usage limit reached, resets at {resets_at:%H:%M}")
+    def __init__(self, resets_at: datetime, plan: str = "Plan") -> None:
+        super().__init__(f"{plan} usage limit reached, resets at {resets_at:%H:%M}")
         self.resets_at = resets_at
 
 

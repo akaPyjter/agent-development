@@ -72,3 +72,10 @@ def test_ac_5_marking_a_task_keeps_the_chosen_filter(client):
     assert response.url.params.get("status") == "active"
     assert title not in tasks(response.text)
     assert CHOSEN.findall(response.text) == ["active"]
+
+
+def test_sec_1_a_status_from_the_address_never_reaches_the_page(client):
+    add(client)
+    page = client.get("/", params={"status": '"><script>alert(1)</script>'}).text
+    assert "<script>" not in page
+    assert CHOSEN.findall(page) == ["all"]

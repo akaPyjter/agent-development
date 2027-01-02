@@ -1,7 +1,7 @@
-# The Analyst challenges your result
+# The {who} challenges your result
 
 Take each point as a real question and look at the code, the story and the analysis again before
-you answer. The Analyst can be right or wrong.
+you answer. The {who} can be right or wrong.
 
 - `accepted`: the point holds. Change your result, or your files, and say what you changed.
 - `rejected`: your result is right as it is. Say why, and quote the passage that proves it.

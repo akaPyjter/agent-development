@@ -69,12 +69,18 @@ Acceptance tests, with the application running and `AGENT_DEV_URL` set to its ad
 - {{ note }}
 {% endfor %}
 {% for line in facts.disagreements %}
-- Challenge of the Analyst that the author rejected: {{ line }}
+- Challenge that the author rejected: {{ line }}
 {% endfor %}
 {% for finding in facts.open_findings %}
 - Reviewer finding {{ finding }}
 {% endfor %}
-{% if not (run.skipped_checks or facts.open_bugs or facts.test_changes or facts.disagreements or facts.open_findings) %}
+{% for risk in facts.open_risks %}
+- Open risk of the design: {{ risk }}
+{% endfor %}
+{% for line in facts.open_protections %}
+- Protection {{ line }}
+{% endfor %}
+{% if not (run.skipped_checks or facts.open_bugs or facts.test_changes or facts.disagreements or facts.open_findings or facts.open_risks or facts.open_protections) %}
 - None.
 {% endif %}
 

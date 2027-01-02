@@ -1,0 +1,13 @@
+{
+  "verdict": "story_needs_change",
+  "summary": "Marking a task cannot keep the filter with what the story has in scope.",
+  "blockers": [
+    {
+      "criterion": "AC-5",
+      "problem": "Marking a task answers with a redirect to /, and the request carries nothing about the filter.",
+      "file": "app.py",
+      "quote": "return RedirectResponse(\"/\", status_code=303)",
+      "instead": "Name the change of the toggle forms and their route in the scope."
+    }
+  ]
+}
