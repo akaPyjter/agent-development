@@ -2,19 +2,57 @@
 {% from "_review.md.j2" import review_list %}
 {% from "_decisions.md.j2" import decision_list %}
 {% from "_challenges.md.j2" import challenge_list %}
+{% from "_knowledge.md.j2" import project_report %}
 {% set design = last.output %}
 # Technical design: {{ run.feature }}
 
 **Verdict: {{ design.verdict }}**
 
-{% if design.reason %}
-**Why the story needs a change:** {{ design.reason }}
+{{ design.summary }}
+
+{% if design.blockers %}
+## Why the story needs a change
+
+{% for blocker in design.blockers %}
+- **{{ blocker.criterion }}:** {{ blocker.problem }}
+  - {{ "Proof in `" ~ blocker.file ~ "`: \"" ~ (blocker.quote | cell) ~ "\"" if blocker.quote else "Searched: " ~ blocker.searched }}
+  - Instead: {{ blocker.instead }}
+{% endfor %}
 
 {% endif %}
+{% if design.today %}
+## What the code does today
+
+{% for fact in design.today %}
+- {{ fact.text }}{{ " (`" ~ fact.file ~ "`: \"" ~ (fact.quote | cell) ~ "\")" if fact.quote else " (searched: " ~ fact.searched ~ ")" }}
+{% endfor %}
+
+{% endif %}
+{% if design.approach %}
 ## Approach
 
 {{ design.approach }}
 
+{% endif %}
+{% if design.decisions %}
+## Design decisions
+
+{% for decision in design.decisions %}
+- **{{ decision.id }}**{{ " (hard to undo)" if decision.hard_to_undo else "" }} {{ decision.decision }} Why: {{ decision.why }}
+{% for other in decision.rejected %}
+  - Not: {{ other }}
+{% endfor %}
+{% endfor %}
+
+{% endif %}
+{% if design.interfaces %}
+## Interfaces
+
+{% for interface in design.interfaces %}
+- **{{ interface.name }}** in `{{ interface.file }}`: `{{ interface.signature }}` On bad input: {{ interface.on_bad_input }}{{ " Replaces: \"" ~ (interface.replaces | cell) ~ "\"" if interface.replaces else "" }}
+{% endfor %}
+
+{% endif %}
 {% if design.files %}
 ## Files
 
@@ -29,7 +67,7 @@
 ## Steps
 
 {% for step in design.steps %}
-{{ loop.index }}. {{ step.text }} ({{ step.criteria | join(", ") }})
+{{ loop.index }}. {{ step.text }} (`{{ step.files | join("`, `") }}`{{ "; " ~ step.criteria | join(", ") if step.criteria else "" }}{{ "; " ~ step.protections | join(", ") if step.protections else "" }})
 {% endfor %}
 
 {% endif %}
@@ -43,11 +81,86 @@
 {% endfor %}
 
 {% endif %}
+{% if design.entrances %}
+## Where something comes in
+
+| Entrance | Written by | Covered by |
+|---|---|---|
+{% for entrance in design.entrances %}
+| {{ entrance.name | cell }} | {{ entrance.written_by | cell }} | {{ entrance.protections | join(", ") if entrance.protections else "harmless: " ~ (entrance.harmless_because | cell) }} |
+{% endfor %}
+
+{% endif %}
+{% if design.protections %}
+## Protections
+
+{% for protection in design.protections %}
+- **{{ protection.id }}**{{ " (ASVS " ~ protection.asvs ~ ")" if protection.asvs else "" }} Attack: {{ protection.attack }}
+  - Control: {{ protection.control }} In: {{ protection.where }}
+  - {{ "Test: " ~ protection.test if protection.test else "Not visible from outside: " ~ protection.untestable }}
+{% endfor %}
+
+{% endif %}
+{% if design.growth or design.nothing_grows %}
+## When it grows
+
+{% if design.nothing_grows %}
+{{ design.nothing_grows }}
+
+{% endif %}
+{% for item in design.growth %}
+- **{{ item.what }}:** {{ item.cost }} Holds: {{ item.limit }} Then: {{ item.then }}
+{% endfor %}
+
+{% endif %}
+{% if design.failures %}
+## When something fails
+
+{% for failure in design.failures %}
+- {{ failure.case }}: {{ failure.result }}
+{% endfor %}
+
+{% endif %}
+{% if design.stored_data %}
+## Stored data
+
+{% for data in design.stored_data %}
+- {{ data.what }} Migration: {{ data.migration }} Way back: {{ data.way_back }}
+{% endfor %}
+
+{% endif %}
+{% if design.libraries or design.services %}
+## New libraries and services
+
+{% for library in design.libraries %}
+- Library **{{ library.name }} {{ library.version }}** ({{ library.ecosystem }}): {{ library.why }}
+{% endfor %}
+{% for service in design.services %}
+- Service **{{ service.name }}**. It gets: {{ service.sent }} When it fails: {{ service.when_down }}
+{% endfor %}
+
+{% endif %}
+{% if design.left_out %}
+## Not built on purpose
+
+{% for item in design.left_out %}
+- {{ item.what }} Time for it when: {{ item.sign }}
+{% endfor %}
+
+{% endif %}
 {% if design.risks %}
 ## Risks
 
 {% for risk in design.risks %}
-- {{ risk }}
+- **{{ risk.severity }}:** {{ risk.text }}
+{% endfor %}
+
+{% endif %}
+{% if design.weaknesses %}
+## Security holes that are there today
+
+{% for hole in design.weaknesses %}
+- **{{ hole.severity }}** in `{{ hole.file }}` at "{{ hole.quote | cell }}": {{ hole.harm }} {{ "Closed by " ~ hole.fixed_by ~ "." if hole.fixed_by else "Goes into the backlog." }}
 {% endfor %}
 
 {% endif %}
@@ -55,12 +168,26 @@
 ## Sources
 
 {% for source in design.sources %}
-- {{ source }}
+- <{{ source.url }}>: {{ source.takeaway }}
 {% endfor %}
 
 {% endif %}
+{% if design.changes %}
+## Changes since the last version
+
+{% for change in design.changes %}
+- {{ change }}
+{% endfor %}
+
+{% endif %}
+{% if project.files %}
+## ARCHITECTURE.md and the backlog
+
+{{ project_report(project) }}
+
+{% endif %}
 {% if last.challenges %}
-## Challenges from the Analyst
+## Attacks on the design
 
 {{ challenge_list(last.challenges) }}
 

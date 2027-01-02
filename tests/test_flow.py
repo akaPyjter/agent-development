@@ -79,6 +79,25 @@ def test_without_a_connected_role_you_can_take_what_is_ready():
     assert move.step == Step.DONE and move.accept
 
 
+@pytest.mark.parametrize(("result", "kind"), [("decide", "design"), ("risky", "design_risk")])
+def test_you_are_asked_about_a_design_and_can_send_it_back(result, kind):
+    asked = after_step(run(Step.TECH_DESIGN), Outcome(result, "New library: x 1."))
+    assert (asked.question.kind, actions(asked)) == (kind, ["build", "rework", "abandon"])
+    assert decide(asked, "build").step == Step.DEVELOPMENT
+    back = decide(asked, "rework", "Do it without one")
+    assert back.step == Step.TECH_DESIGN
+    assert "Do it without one" in back.feedback["tech_design"]
+    assert "New library: x 1." in back.feedback["tech_design"]
+
+
+def test_build_it_anyway_asks_the_architect_for_a_design_first():
+    asked = after_step(run(Step.TECH_DESIGN), Outcome("story_needs_change", "AC-5"))
+    move = decide(asked, "continue")
+    assert move.step == Step.TECH_DESIGN
+    # what stands in the way is in the design that was sent back, which the Architect reads
+    assert "wants it built all the same" in move.feedback["tech_design"]
+
+
 # --- full auto ---
 
 
@@ -103,6 +122,8 @@ def asked_on_full_auto(step, result):
         (Step.STORY, "gate_failed", "retry"),
         (Step.STORY, "done", "approve"),
         (Step.TECH_DESIGN, "story_needs_change", "back_to_po"),
+        (Step.TECH_DESIGN, "decide", "build"),
+        (Step.TECH_DESIGN, "risky", "rework"),
         (Step.DEVELOPMENT, "blocked", "answer"),
         (Step.QA, "blocked", "answer"),
         (Step.QA, "bugs", "accept_anyway"),
@@ -130,6 +151,7 @@ def test_full_auto_answers_in_your_place(step, result, action):
         (Step.STORY, "done", ["approve"] * 4),
         (Step.STORY, "gate_failed", ["retry", "retry", None]),
         (Step.TECH_DESIGN, "story_needs_change", ["back_to_po", "continue", "continue"]),
+        (Step.TECH_DESIGN, "risky", ["rework", "build", "build"]),
         (Step.DEVELOPMENT, "blocked", ["answer", "answer", None]),
         (Step.QA, "calls", ["allow_more", None]),
         (Step.DELIVERY, "checks_failed", ["send_back", "send_back", None]),

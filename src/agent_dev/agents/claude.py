@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from agent_dev.agents.pages import Pages
-from agent_dev.agents.runner import AgentRequest, AgentResult
+from agent_dev.agents.runner import AgentRequest, AgentResult, form_of
 from agent_dev.config import Settings, api_key
 from agent_dev.core.errors import EnvironmentFailure, PlanLimitReached, SessionLost
 
@@ -97,10 +97,7 @@ class ClaudeRunner:
             allowed_tools=allowed,
             permission_mode=request.role.permission_mode,
             hooks=heard.pages.hooks() if heard.pages else None,
-            output_format={
-                "type": "json_schema",
-                "schema": request.output_model.model_json_schema(),
-            },
+            output_format={"type": "json_schema", "schema": form_of(request.output_model)},
             resume=request.resume,
             setting_sources=[],
             strict_mcp_config=True,

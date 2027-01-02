@@ -80,14 +80,15 @@ def addresses(text: str) -> set[str]:
     return found - {""}
 
 
-def _number(criterion: str) -> re.Pattern[str]:
-    """`test_ac_2_...`, `test_AC2` and "AC-2 shows ..." all belong to AC-2."""
-    number = criterion.split("-")[-1]
-    return re.compile(rf"(?<![a-z0-9])ac[-_ ]?0*{number}(?!\d)", re.IGNORECASE)
+def _number(item: str) -> re.Pattern[str]:
+    """`test_ac_2_...`, `test_AC2` and "AC-2 shows ..." belong to AC-2, `test_sec_1` to SEC-1."""
+    prefix, _, number = item.rpartition("-")
+    return re.compile(rf"(?<![a-z0-9]){prefix}[-_ ]?0*{number}(?!\d)", re.IGNORECASE)
 
 
-def mentions(test_name: str, criterion: str) -> bool:
-    return _number(criterion).search(test_name) is not None
+def mentions(test_name: str, item: str) -> bool:
+    """Whether a test names this criterion (AC-n) or this protection (SEC-n)."""
+    return _number(item).search(test_name) is not None
 
 
 def find_test(name: str, criterion: str, files: Mapping[str, str]) -> tuple[str, str] | None:

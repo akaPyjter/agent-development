@@ -1,4 +1,4 @@
-"""The Analyst questions another role's result, and the author has to answer.
+"""A challenger, usually the Analyst, questions a role's result, and the author has to answer.
 
 The author either changes its work or shows why it is right. Code checks that every challenge got
 an answer, that an accepted one changed something and that a rejection quotes its proof.
@@ -18,7 +18,7 @@ SHARED = Path(__file__).parent / "_shared"
 
 
 class ChallengeList(BaseModel):
-    """What the Analyst returns."""
+    """What the challenger returns."""
 
     summary: str = Field(description="What you make of the result as a whole, in a few sentences.")
     challenges: list[Challenge] = Field(
@@ -58,8 +58,8 @@ def numbered(root: Path, asked: ChallengeList) -> Challenges:
     )
 
 
-def note_for_author(challenges: Challenges) -> str:
-    lines = [(SHARED / "answer.md").read_text(encoding="utf-8")]
+def note_for_author(challenges: Challenges, who: str = "Analyst") -> str:
+    lines = [(SHARED / "answer.md").read_text(encoding="utf-8").replace("{who}", who)]
     for number, challenge in challenges.asked.items():
         lines.append(
             f"**{number}** ({challenge.severity}), on `{challenge.file}`: "
@@ -90,7 +90,7 @@ def check_answers(root: Path, gate: GateResult, challenges: Challenges) -> None:
 
 
 def disagreements(challenges: Challenges | None) -> list[str]:
-    """What you may want to judge yourself: the author did not follow the Analyst."""
+    """What you may want to judge yourself: the author did not follow the challenger."""
     return [
         f"{number} ({challenge.severity}): {challenge.challenge} - The author disagrees: "
         f"{answer.text}"

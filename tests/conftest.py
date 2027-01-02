@@ -146,8 +146,8 @@ def scripted(monkeypatch):
     script = Script()
     original = engine.Pipeline.runner
 
-    def runner(pipeline):
-        # a run with real agents gets prepared answers too: no test ever asks Claude
+    def runner(pipeline, model=""):
+        # a run with real agents gets prepared answers too: no test ever asks Claude or Codex
         run = pipeline.run.model_copy(update={"scenario": pipeline.run.scenario or "happy"})
         script.simulated = original(engine.Pipeline(pipeline.store, run))
         return script

@@ -35,7 +35,7 @@ class DevelopmentStage(Stage):
         kept = [knowledge.FILE_NAME, *(file.name for file in project_files.FILES.values())]
         return "\n\n".join(
             [
-                feature_brief(ctx),
+                feature_brief(ctx, ("architecture",)),
                 documents,
                 f"Do not change the acceptance tests ({globs}), `{spec}/`, `.agent-dev.toml` or "
                 f"any of {', '.join(f'`{name}`' for name in kept)}.",

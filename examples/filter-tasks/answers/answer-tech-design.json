@@ -10,7 +10,10 @@
     "base": "tech-design.json",
     "add": {
       "risks": [
-        "A page that was opened before the update sends no filter when a task is marked: a missing value has to mean All"
+        {
+          "severity": "low",
+          "text": "A page that was opened before the update sends no filter when a task is marked: a missing value has to mean All"
+        }
       ]
     }
   }

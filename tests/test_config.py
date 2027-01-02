@@ -43,6 +43,21 @@ def test_settings_that_do_not_fit_together_are_refused(env, updates, message):
     assert env.read_text("utf-8") == before
 
 
+@pytest.mark.parametrize(
+    ("key", "refused"),
+    [
+        ("DESIGN_ATTACKER_MODEL", False),
+        ("DESIGN_REVIEWER_MODEL", False),
+        ("ARCHITECT_MODEL", True),  # it uses the web
+        ("DEVELOPER_MODEL", True),  # it writes
+    ],
+)
+def test_a_gpt_model_takes_only_a_job_that_just_reads(env, key, refused):
+    errors = config.save_settings({key: "gpt-6.2-sol"}, env)
+    assert bool(errors) == refused
+    assert not errors or "just reads" in errors[0]
+
+
 def test_the_example_file_holds_every_setting_with_its_default():
     values = config.dotenv_values(config.PROJECT_ROOT / ".env.example")
     assert {field.key: field.default for field in config.FIELDS} == dict(values)

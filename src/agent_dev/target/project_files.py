@@ -1,7 +1,8 @@
-"""PRODUCT.md, DESIGN.md and SPEC.md in the root of the target repository.
+"""PRODUCT.md, DESIGN.md, SPEC.md and ARCHITECTURE.md in the root of the target repository.
 
-The Product Owner keeps them. Like the knowledge base they hold numbered entries with a source that
-was checked, see `entries.py`. The field descriptions are part of the prompt.
+The Product Owner keeps the first three, the Architect the last. Like the knowledge base they hold
+numbered entries with a source that was checked, see `entries.py`. The field descriptions are part
+of the prompt.
 """
 
 from __future__ import annotations
@@ -79,11 +80,31 @@ program adds what a feature changes once its tests pass.
     max_new=MAX_NEW,
 )
 
-FILES = {"product": PRODUCT, "design": DESIGN, "spec": SPEC}
+ARCHITECTURE = EntryFile(
+    "ARCHITECTURE.md",
+    "A",
+    f"""# Architecture
+
+What holds the system together and keeps it safe: where trust ends, what every change follows and
+how much it is built for. The Architect of agent-dev keeps the numbered entries, and each of them
+names its source. The program adds a protection once a test proves it.
+{_NOTE}
+
+## {NOTES}
+""",
+    {"boundaries": "Trust boundaries", "rules": "Rules", "limits": "Limits"},
+    max_entries=40,
+    max_new=MAX_NEW,
+)
+
+PRODUCT_OWNER_FILES = (PRODUCT, DESIGN, SPEC)
+FILES = {"product": PRODUCT, "design": DESIGN, "spec": SPEC, "architecture": ARCHITECTURE}
 _POINTERS = {
     "product": "says what the product is for, what comes next and what was turned down",
     "design": "says how the application looks: whatever people see follows it",
     "spec": "says how the application behaves today, area by area",
+    "architecture": "says where trust ends, what every change follows and what the system is built "
+    "for",
 }
 
 
@@ -164,6 +185,19 @@ class SpecChange(_Change):
     )
 
 
+class ArchitectureChange(_Change):
+    section: Literal["boundaries", "rules", "limits"] | None = Field(
+        None,
+        description="add: boundaries (where a value or a caller stops being trusted), rules (what "
+        "every change has to follow), limits (how much it is built for, as numbers).",
+    )
+    source: Literal["code", "user"] = Field(
+        "code",
+        description="code: a quote from a file that shows it. user: a quote from the request or an "
+        "answer.",
+    )
+
+
 class ProjectFiles(BaseModel):
     """What the Product Owner returns when it keeps the files."""
 
@@ -224,4 +258,4 @@ def pointers(repo: Path, keys: Sequence[str]) -> list[str]:
 
 def state(repo: Path) -> str:
     """For the agent that keeps the files: what is there and what needs attention."""
-    return "\n".join(f"- {entry_file.state(repo)}" for entry_file in FILES.values())
+    return "\n".join(f"- {entry_file.state(repo)}" for entry_file in PRODUCT_OWNER_FILES)

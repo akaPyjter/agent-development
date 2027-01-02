@@ -68,6 +68,23 @@ def test_qa_has_to_write_a_test_although_an_older_one_has_the_number(drive, sett
     assert failure.detail == "AC-1"
 
 
+def test_qa_has_to_write_a_test_for_every_protection(drive, settings):
+    settings(MAX_GATE_FIXES="0")
+
+    def without_sec_1(request):
+        result = drive.script.simulated.run(request)
+        path = request.cwd / "tests" / "acceptance" / "test_filter_tasks.py"
+        text = path.read_text("utf-8").replace("test_sec_1_", "test_")
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return result
+
+    drive.script.instead["qa"] = [without_sec_1]
+    run = drive.decide("approve")
+    assert (run.question.kind, run.step) == ("gate", Step.QA)
+    (failure,) = run.latest_gate("qa").failures
+    assert (failure.name, failure.detail) == ("every protection has a new test", "SEC-1")
+
+
 @pytest.mark.parametrize(
     ("classname", "name", "test"),
     [

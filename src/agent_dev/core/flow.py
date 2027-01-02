@@ -53,6 +53,19 @@ BUILD_ANYWAY = (
     "story, with the verdict `go`. An objection that remains is `minor` and says that the user "
     "accepts it."
 )
+_ALL_OF_IT = (
+    "Design the whole story, with the verdict `ready`. Where a criterion cannot be met as written, "
+    "design the closest behaviour that can be built, and name what is missing as a `high` risk."
+)
+DESIGN_IT_ANYWAY = (
+    f"The user knows what stands in the way and wants it built all the same. That is settled. "
+    f"{_ALL_OF_IT}"
+)
+DESIGN_OUT_THE_RISKS = (
+    "The run is on full auto, so nobody can weigh these risks. Change the design so that no "
+    "serious risk stays open, within the story. What cannot be avoided stays listed, with what "
+    "it would take to avoid it."
+)
 
 
 @dataclass(frozen=True)
@@ -93,7 +106,19 @@ FULL_AUTO: dict[str, tuple[Reply, ...]] = {
         ),
     ),
     "approval": (Reply("approve"),),
-    "design_change": (Reply("back_to_po", times=1), Reply("continue")),
+    "design_change": (
+        Reply("back_to_po", times=1),
+        Reply(
+            "continue",
+            tell="The run is on full auto, so nobody can weigh your objections. The user asked for "
+            f"this feature. {_ALL_OF_IT}",
+        ),
+    ),
+    "design": (Reply("build"),),
+    "design_risk": (
+        Reply("rework", "Have the risks designed out", DESIGN_OUT_THE_RISKS, times=1),
+        Reply("build"),
+    ),
     "blocked": (Reply("answer", "Let the role decide", DECIDE_YOURSELF, times=2),),
     "gate": (Reply("retry", times=2),),
     "rounds": (Reply("accept_anyway"),),
@@ -263,6 +288,20 @@ def after_step(run: Run, outcome: Outcome) -> Move:
             )
         case Step.TECH_DESIGN, "ready":
             return Move(Step.DEVELOPMENT)
+        case Step.TECH_DESIGN, ("decide" | "risky"):
+            kind, title = "design", "The design takes decisions that are yours"
+            if result == "risky":
+                kind, title = "design_risk", "The design leaves a serious risk open"
+            return _ask(
+                Step.TECH_DESIGN,
+                kind,
+                title,
+                [
+                    Option(action="build", label="Build it like this", style="primary"),
+                    Option(action="rework", label="Send back to the Architect", text="required"),
+                ],
+                detail,
+            )
         case Step.TECH_DESIGN, "story_needs_change":
             return _ask(
                 Step.TECH_DESIGN,
@@ -367,7 +406,14 @@ def after_decision(run: Run, action: str, text: str, max_rounds: int, max_calls:
             reason = f"The Architect asks for a change: {run.question.message}{note}"
             return Move(Step.STORY, feedback={"story": reason})
         case "design_change", "continue":
+            told = text or DESIGN_IT_ANYWAY
+            return Move(Step.TECH_DESIGN, feedback={"tech_design": told})
+        case (("design" | "design_risk"), "build"):
             return Move(Step.DEVELOPMENT)
+        case (("design" | "design_risk"), "rework"):
+            about = f"The design that was sent back was asked about this:\n{run.question.message}"
+            sent_back = f"The design was sent back: {text}\n\n{about}"
+            return Move(Step.TECH_DESIGN, feedback={"tech_design": sent_back})
         case "blocked", "answer":
             return Move(run.step, feedback={stage: f"Answer to your question: {text}"})
         case "rounds", "more_rounds":

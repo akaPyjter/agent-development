@@ -1,0 +1,11 @@
+{
+  "base": "tech-design.json",
+  "add": {
+    "risks": [
+      {
+        "severity": "high",
+        "text": "Anyone who reaches the page changes every task, and a link to a filtered list makes the page easier to pass around. A sign-in would avoid it, which is far outside this story."
+      }
+    ]
+  }
+}

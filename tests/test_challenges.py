@@ -89,6 +89,10 @@ def test_the_reply_keeps_the_form_of_the_stage():
 def test_every_stage_with_an_author_after_the_analyst_is_challenged():
     challenged = {key for key, stage in STAGES.items() if (stage.folder / "challenge.md").is_file()}
     assert challenged == {"story", "tech_design", "development", "qa"}
-    for key in challenged:
+    for key in challenged - {"tech_design"}:
         text = prompt(STAGES[key].folder)
         assert "You are the Analyst" in text and "# This result" in text
+    # the design is attacked by a role of its own, which may run on a model of another maker
+    design = STAGES["tech_design"]
+    assert design.challenger == "design_attacker"
+    assert "You are the Design attacker" in design.challenge_prompt()

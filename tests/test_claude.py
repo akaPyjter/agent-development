@@ -9,7 +9,7 @@ from claude_agent_sdk.types import RateLimitEvent, RateLimitInfo
 from agent_dev.agents import claude
 from agent_dev.agents.claude import ClaudeRunner
 from agent_dev.agents.roles import ROLES
-from agent_dev.agents.runner import AgentRequest
+from agent_dev.agents.runner import AgentRequest, form_of
 from agent_dev.config import load_settings
 from agent_dev.core.errors import EnvironmentFailure, PlanLimitReached, SessionLost
 from agent_dev.core.models import Review
@@ -229,4 +229,4 @@ def test_every_form_fits_on_a_windows_command_line():
         if stage.output_model and key != "analysis":
             forms += [stage.output_model, reply_model(stage.output_model)]
     for form in forms:
-        assert len(json.dumps(form.model_json_schema())) < WINDOWS_COMMAND_LINE / 2, form
+        assert len(json.dumps(form_of(form))) < WINDOWS_COMMAND_LINE / 2, form

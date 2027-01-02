@@ -175,7 +175,7 @@ class Challenges(BaseModel):
 
     @property
     def rejected(self) -> list[tuple[str, Challenge, ChallengeAnswer]]:
-        """Where the Analyst and the author still disagree."""
+        """Where the challenger and the author still disagree."""
         return [
             (answer.id, self.asked[answer.id], answer)
             for answer in self.answers
@@ -202,7 +202,7 @@ class Phase(StrEnum):
 
     WORK = "work"  # the author does the job, or reacts to a failed gate or a challenge
     GATE = "gate"  # code checks the result
-    CHALLENGE = "challenge"  # the Analyst questions it, once per stage
+    CHALLENGE = "challenge"  # the Analyst, or for the design the attacker, questions it once
     REVIEW = "review"  # an independent reviewer reads it
     KNOWLEDGE = "knowledge"  # the files that the stage keeps in the repository
     FINISH = "finish"

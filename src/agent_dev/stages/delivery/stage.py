@@ -8,9 +8,17 @@ from agent_dev.stages.checks import run_acceptance, run_checks
 from agent_dev.stages.delivery.contract import DeliveryFacts, DeliveryReport
 from agent_dev.stages.qa.contract import Evidence, QaReport
 from agent_dev.stages.story.contract import Story
+from agent_dev.stages.tech_design.contract import TechDesign
 from agent_dev.target.entries import FileReport
 from agent_dev.target.evidence import find_test
-from agent_dev.target.project_files import PRODUCT, SPEC, ProjectReport, SpecChange
+from agent_dev.target.project_files import (
+    ARCHITECTURE,
+    PRODUCT,
+    SPEC,
+    ArchitectureChange,
+    ProjectReport,
+    SpecChange,
+)
 from agent_dev.target.workspace import changed_files, drop_noise
 
 
@@ -24,7 +32,8 @@ class DeliveryStage(Stage):
     def review_task(self, ctx: StageContext) -> str:
         spec = ctx.run.spec_dir
         story = f"The story is `{spec}/02-story.md`, the design `{spec}/03-tech-design.md`."
-        return "\n\n".join([feature_brief(ctx, ("spec", "design")), story, feature_diff(ctx)])
+        brief = feature_brief(ctx, ("spec", "design", "architecture"))
+        return "\n\n".join([brief, story, feature_diff(ctx)])
 
     def gate(self, ctx: StageContext, output: None, gate: GateResult) -> None:
         dirty = ctx.changes(self.document)
@@ -46,23 +55,26 @@ class DeliveryStage(Stage):
         return Outcome("checks_failed", failures)
 
     def keep(self, ctx: StageContext, output: None, iteration: int, ask: Ask) -> str:
-        """SPEC.md gets what the feature changed, as far as a passing test proves it, and the
-        backlog loses what is built. No agent is asked.
+        """SPEC.md gets what the feature changed and ARCHITECTURE.md its protections, as far as a
+        passing test proves them, and the backlog loses what is built. No agent is asked.
 
         When you sent the result back, none of what the last delivery wrote has to hold any more.
-        So both files begin again as they were before the first one.
+        So these files begin again as they were before the first one.
         """
         earlier = [
             ctx.output(f"knowledge-{self.key}", n, DeliveryReport) for n in range(1, iteration)
         ]
         base = next((report.base for report in earlier if report), ctx.run.checkpoint)
         changed = changed_files(ctx.clone, base)
-        others = [path for path in changed if not (SPEC.is_it(path) or PRODUCT.is_it(path))]
+        written = (SPEC, PRODUCT, ARCHITECTURE)
+        others = [path for path in changed if not any(file.is_it(path) for file in written)]
         drop_noise(ctx.clone, keep=others, since=base)
 
         story = ctx.latest("story", Story)
         report = DeliveryReport(base=base)
         report.add(_write_specification(ctx, story))
+        if design := _design(ctx):
+            report.add(_write_protections(ctx, design))
         built = story.backlog_item and not ctx.run.bugs_accepted
         if built and any(entry.id == story.backlog_item for entry in PRODUCT.read(ctx.clone)):
             reason = f"built: {ctx.run.feature}"
@@ -95,12 +107,23 @@ class DeliveryStage(Stage):
             [f"{b.title} ({b.criterion})" for b in qa.bugs] if qa and qa.verdict == "bugs" else []
         )
         notes = [n for g in run.gates if g.stage == "development" for n in g.notes]
+        design, evidence = _design(ctx), _evidence(ctx)
+        risks = [r.text for r in design.risks if r.severity == "high"] if design else []
+        unshown = []
+        for protection in design.protections if design else []:
+            if not protection.test.strip():
+                why = f"no test can show it, check {protection.where}"
+                unshown.append(f"{protection.id} ({why}): {protection.control}")
+            elif not evidence.tests.get(protection.id):
+                unshown.append(f"{protection.id} (no passing test): {protection.control}")
         return DeliveryFacts(
             changed_files=changed,
             open_findings=findings,
             disagreements=rejected,
             open_bugs=bugs,
             test_changes=list(dict.fromkeys(notes)),
+            open_risks=risks,
+            open_protections=unshown,
         )
 
     def template_values(self, ctx: StageContext, turns: list[Turn]) -> dict[str, Any]:
@@ -121,18 +144,53 @@ class DeliveryStage(Stage):
         }
 
 
+def _design(ctx: StageContext) -> TechDesign | None:
+    return ctx.output("tech_design", ctx.run.iterations.get("tech_design", 0), TechDesign)
+
+
+def _evidence(ctx: StageContext) -> Evidence:
+    return ctx.output("evidence-qa", ctx.run.iterations.get("qa", 0), Evidence) or Evidence()
+
+
+def _feature_tests(ctx: StageContext) -> dict[str, str]:
+    """The acceptance tests of this feature: an older file may hold a test of the same name."""
+    return {
+        path: (ctx.clone / path).read_text(encoding="utf-8", errors="replace")
+        for path, status in changed_files(ctx.clone, ctx.run.base_commit).items()
+        if status != "D" and ctx.profile.is_acceptance_test(path)
+    }
+
+
+def _write_protections(ctx: StageContext, design: TechDesign) -> FileReport:
+    """A protection that a passing test shows is a rule of the system from now on."""
+    evidence, tests = _evidence(ctx), _feature_tests(ctx)
+    changes = []
+    for protection in design.protections:
+        names = evidence.tests.get(protection.id, [])
+        found = (find_test(name, protection.id, tests) for name in names)
+        if proof := next(filter(None, found), None):
+            path, name = proof
+            changes.append(
+                ArchitectureChange(
+                    action="add",
+                    section="rules",
+                    text=protection.control,
+                    source="code",
+                    file=path,
+                    quote=name,
+                    why=f"built: {ctx.run.feature}",
+                )
+            )
+    return ARCHITECTURE.update(ctx.clone, changes)
+
+
 def _write_specification(ctx: StageContext, story: Story) -> FileReport:
     """The lines of the story whose criteria all have a passing test, with that test as proof.
 
     The first line that replaces an entry takes its place. Others that replace the same one, and
     those whose entry is gone by now, are added.
     """
-    evidence = ctx.output("evidence-qa", ctx.run.iterations.get("qa", 0), Evidence) or Evidence()
-    tests = {  # those of this feature: an older file may hold a test of the same name
-        path: (ctx.clone / path).read_text(encoding="utf-8", errors="replace")
-        for path, status in changed_files(ctx.clone, ctx.run.base_commit).items()
-        if status != "D" and ctx.profile.is_acceptance_test(path)
-    }
+    evidence, tests = _evidence(ctx), _feature_tests(ctx)
     to_replace = {entry.id for entry in SPEC.read(ctx.clone)}
     changes, unproven = [], []
     for line in story.spec:

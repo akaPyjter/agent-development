@@ -27,7 +27,7 @@
       {% for key, scenario in scenarios.items() %}
       <option value="{{ key }}" {{ "selected" if values.scenario == key }}>Simulated: {{ scenario.title }}</option>
       {% endfor %}
-      <option value="" {{ "selected" if not values.scenario }}>Real agents (so far the Analyst and the Product Owner: the run ends after the story)</option>
+      <option value="" {{ "selected" if not values.scenario }}>Real agents (so far the Analyst, the Product Owner and the Architect: the run ends after the design)</option>
     </select>
   </label>
   <ul class="hint">

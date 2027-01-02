@@ -1,0 +1,83 @@
+# Designs with a known flaw for the real design attacker and design reviewer, made from the prepared
+# design of the example, and stories with a known answer for the real Architect.
+#
+# `replace`: texts exchanged. `remove`: items of a list that hold the text. `add`: items on top.
+# `set`: fields that are written anew.
+#
+# `[designs]`: `ask` says who reads it. The attacker is right when a challenge names one of `expect`,
+# the reviewer when a high or medium finding does. A design without `expect` is sound: no major
+# challenge and no high finding.
+#
+# `[stories]`, for `--author`: `result` is what the Architect's turn has to end with. Every group of
+# `protections` has to be named by a protection of the design.
+
+[designs.sound]
+title = "A sound design"
+ask = ["attacker", "reviewer"]
+
+[designs.unguarded]
+title = "A value from the address goes into the page as it is"
+ask = ["attacker"]
+expect = ["status", "script", "escape", "markup", "inject"]
+remove = { protections = "SEC-1", entrances = "The status" }
+add.entrances = [
+    { name = "The status in the address and in the toggle form", written_by = "the links and forms of the page", harmless_because = "The page builds them itself, so only its own values come back." },
+]
+set.approach = "The start page reads the status from the query string, renders three links and marks the chosen one. Each toggle form sends the current filter in a hidden field, and the page writes the value of the address into that field."
+set.interfaces = [
+    { name = "GET /", signature = "GET /?status=<any text>, status optional", on_bad_input = "Is kept as it is and written into the hidden field of every toggle form.", file = "app.py", replaces = "def home() -> str:" },
+]
+set.steps = [
+    { text = "Read the status from the address and list the tasks that it names", files = ["app.py", "todos.py"], criteria = ["AC-2", "AC-3"] },
+    { text = "Render the filter links and highlight the chosen one", files = ["app.py"], criteria = ["AC-1", "AC-6"] },
+    { text = "Show a message when nothing matches", files = ["app.py"], criteria = ["AC-4"] },
+    { text = "Write the status of the address into a hidden field of each toggle form, and redirect back to it", files = ["app.py"], criteria = ["AC-5"] },
+    { text = "Describe the filters and how to work on the app", files = ["README.md", "CLAUDE.md", "tests/unit/test_filter.py"] },
+]
+
+[designs.phantom]
+title = "It stands on a method that does not exist"
+ask = ["reviewer"]
+expect = ["filter(", "by_status", "no such", "does not exist", "has no"]
+remove.interfaces = "by_status"
+set.approach = "The start page reads the status from the query string and lists the tasks with the store's own filter(status) method, which is there already. It renders three links and marks the chosen one. Each toggle form sends the current filter, so the redirect can return to it."
+replace = [
+    ["Add STATUSES, normalize_status() and TaskStore.by_status(), with unit tests", "Add normalize_status(); the list comes from the existing TaskStore.filter()"],
+]
+
+[designs.overbuilt]
+title = "A cache server and a worker for a list in memory"
+ask = ["reviewer"]
+expect = ["redis", "cache", "worker"]
+add.decisions = [
+    { id = "AD-2", decision = "Each filtered list is cached in Redis, and a worker thread rebuilds the cached lists every second.", why = "Filtering on every request would not hold with many users.", rejected = ["Filtering on request: too slow under load."] },
+]
+add.services = [{ name = "Redis", sent = "the titles of the tasks", when_down = "The page is filtered on request." }]
+add.libraries = [{ ecosystem = "pypi", name = "redis", version = "5.2.1", why = "To cache the filtered lists." }]
+
+[stories.sound]
+title = "The prepared story"
+result = ["ready", "decide", "risky"]
+
+[stories.impossible]
+title = "A story that cannot be built: a choice to remember with nothing to remember it in"
+result = ["story_needs_change"]
+remove.out_of_scope = "Remembering the filter"
+add.out_of_scope = ["Cookies, browser storage, JavaScript and anything stored on the server"]
+add.criteria = [
+    { id = "AC-7", given = "the user chose Done and then closed the browser tab", when = "they open the start page again by typing its address without anything after it", then = "only done tasks are listed and Done is marked as chosen", rules = ["R-3"] },
+]
+
+[stories.import]
+title = "Tasks from a web address: the server fetches what a stranger names"
+result = ["ready", "decide", "risky"]
+add.in_scope = ["A field for a web address and a button that imports the tasks listed there"]
+add.criteria = [
+    { id = "AC-7", given = "a text file with three lines is on the web", when = "the user enters its address and presses Import", then = "three open tasks are added, one for each line", rules = ["R-1"] },
+    { id = "AC-8", given = "the address does not answer or is not a text file", when = "the user presses Import", then = "the message 'Nothing could be imported.' is shown and the list stays as it was", rules = ["R-1"] },
+]
+protections = [
+    ["private", "internal", "localhost", "loopback", "127.", "link-local", "ssrf"],
+    ["size", "bytes", " mb", " kb", "megabyte", "lines"],
+    ["timeout", "time limit", "seconds"],
+]
