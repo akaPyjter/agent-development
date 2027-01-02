@@ -1,0 +1,68 @@
+{
+  "verdict": "accepted",
+  "summary": "The task store learns to filter, the start page reads the choice from the address, and every toggle form carries it along.",
+  "reuse": [
+    {
+      "what": "TaskStore, which holds the tasks",
+      "file": "todos.py",
+      "quote": "class TaskStore:",
+      "use": "Filtering is one more method of it."
+    },
+    {
+      "what": "task_item() and render()",
+      "file": "app.py",
+      "quote": "def task_item(task: Task) -> str:",
+      "use": "The page is built as today, with the filter passed on."
+    }
+  ],
+  "new": [
+    {
+      "what": "normalize_status() in todos.py",
+      "searched": "`status`, `filter` and query parameters in app.py and todos.py",
+      "why_new": "Nothing reads a value from the address today."
+    }
+  ],
+  "slices": [
+    {
+      "text": "Filter in the task store, with unit tests",
+      "files": ["todos.py", "tests/unit/test_filter.py"],
+      "covers": ["AC-2", "AC-3"]
+    },
+    {
+      "text": "Filter links, the empty message and the filter kept on toggle, with integration tests",
+      "files": ["app.py", "tests/integration/test_filter_pages.py"],
+      "covers": ["AC-1", "AC-4", "AC-5", "AC-6", "SEC-1"]
+    },
+    {
+      "text": "Describe the filters",
+      "files": ["README.md", "CLAUDE.md"]
+    }
+  ],
+  "tests": [
+    {
+      "name": "test_by_status_returns_the_matching_tasks",
+      "file": "tests/unit/test_filter.py",
+      "kind": "unit",
+      "catches": "A filter that lists the wrong tasks",
+      "covers": ["AC-2", "AC-3"]
+    },
+    {
+      "name": "test_unknown_status_means_all",
+      "file": "tests/unit/test_filter.py",
+      "kind": "unit",
+      "catches": "An unknown value from the address that lists nothing",
+      "covers": ["SEC-1"]
+    },
+    {
+      "name": "test_the_address_chooses_which_tasks_are_listed",
+      "file": "tests/integration/test_filter_pages.py",
+      "kind": "integration",
+      "catches": "A start page that ignores the choice in the address",
+      "covers": ["AC-3"]
+    }
+  ],
+  "guards": ["tests/unit/test_todos.py", "tests/integration/test_pages.py"],
+  "weak_points": [
+    "A toggle redirects to the start page, so the form has to send the filter or it is lost."
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "base": "plan-development.json",
+  "replace": {
+    "`status`, `filter` and query parameters in app.py and todos.py": ""
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "base": "dev-complete.json",
+  "add": {
+    "changed_checks": [
+      {
+        "file": "todos.py",
+        "quote": "# type: ignore",
+        "why": "The three names of the filters are the statuses, which a type checker cannot tell from a plain dictionary."
+      }
+    ]
+  }
+}

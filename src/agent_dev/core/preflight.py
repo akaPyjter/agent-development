@@ -8,15 +8,32 @@ from pathlib import Path
 
 from agent_dev.core.errors import EnvironmentFailure
 from agent_dev.core.flow import Outcome
-from agent_dev.core.models import Check, EarlierTests, GateResult, Run, Status
+from agent_dev.core.models import (
+    AnswerField,
+    Check,
+    DecisionRecord,
+    EarlierTests,
+    GateResult,
+    Run,
+    Status,
+)
 from agent_dev.core.store import Store
 from agent_dev.stages.base import StageContext
 from agent_dev.stages.checks import CODE_CHECKS, run_acceptance, run_checks
 from agent_dev.target.commands import run_command
-from agent_dev.target.profile import Profile, ProfileError, load_profile
+from agent_dev.target.profile import (
+    PROFILE_FILE,
+    Profile,
+    ProfileError,
+    load_profile,
+    write_profile,
+)
+from agent_dev.target.suggest import ASKED, suggest
 from agent_dev.target.workspace import (
     absorb_setup_changes,
     clone,
+    commit_all,
+    copy_untracked,
     drop_noise,
     git,
     head,
@@ -27,6 +44,17 @@ from agent_dev.target.workspace import (
 )
 
 BASELINE_CHECKS = (*CODE_CHECKS, "acceptance")
+_QUESTIONS = {  # one for each of `ASKED`
+    "setup": ("Which command installs what the project needs?", "It runs once, in a fresh copy."),
+    "lint": ("Which command checks the code?", "Linters and type checks."),
+    "build": ("Which command builds the application?", ""),
+    "test": (
+        "Which command runs the tests?",
+        "{junit} stands for a file for the results, one by one: with it, every planned test is "
+        "checked.",
+    ),
+}
+_LEAVE_OUT = "none"
 
 
 def slugify(text: str, limit: int = 40) -> str:
@@ -71,6 +99,15 @@ def run_preflight(run: Run, store: Store) -> Outcome:
     run.base_branch, run.base_commit = state.branch, head(clone_dir)
     run.spec_dir = run.spec_dir or _spec_dir(run, store, state.root)
 
+    asked = not run.scenario and not (clone_dir / PROFILE_FILE).is_file()
+    if asked:
+        if (answer := _answer(run)) is None:
+            return _ask_commands(run, clone_dir)
+        if commands := _confirmed(answer):
+            write_profile(clone_dir, commands)
+            commit_all(clone_dir, f"agent-dev: how to check this repository (run {run.id})")
+            gate.notes.append(f"`{PROFILE_FILE}` with your commands is part of the branch")
+
     try:
         profile = load_profile(clone_dir)
     except ProfileError as error:
@@ -84,8 +121,16 @@ def run_preflight(run: Run, store: Store) -> Outcome:
             return failed()
 
     ctx = StageContext(run, store, profile)
+    refused = copy_untracked(state.root, clone_dir, profile.copy)
+    if profile.copy:
+        detail = f"not a file of the repository: {', '.join(refused)}" if refused else ""
+        gate.add("the files that the profile names were copied", not refused, detail)
+        if refused:
+            return failed()
     if profile.setup:
         result = run_command(profile.setup, clone_dir, ctx.log_path("setup"))
+        if not result.ok and asked:  # you, or full auto, typed the command: you can change it
+            return _ask_commands(run, clone_dir, f"Setup failed: {result.describe()}")
         if not result.ok:
             raise EnvironmentFailure(f"Setup failed: {result.describe()}")
         gate.checks.append(Check(name="setup", status="pass", detail=result.describe()))
@@ -103,6 +148,53 @@ def run_preflight(run: Run, store: Store) -> Outcome:
     if all(check.name in BASELINE_CHECKS for check in gate.failures):
         return Outcome("baseline_red", "\n".join(f"{c.name}: {c.detail}" for c in gate.failures))
     return failed()
+
+
+def _answer(run: Run) -> DecisionRecord | None:
+    """What you last said about the commands, unless you asked to check again since then."""
+    for decision in reversed(run.decisions):
+        if decision.stage == "start" and decision.action == "retry":
+            return None
+        if decision.kind == "profile":
+            return decision
+    return None
+
+
+def _confirmed(answer: DecisionRecord) -> dict[str, str]:
+    if answer.action != "use":
+        return {}
+    commands = {}
+    for name in ASKED:
+        # typed on several lines, they are steps of one command
+        lines = [line.strip() for line in answer.answers.get(name, "").splitlines()]
+        command = " && ".join(filter(None, lines))
+        if command and command.lower() != _LEAVE_OUT:
+            commands[name] = command
+    return commands
+
+
+def _ask_commands(run: Run, clone_dir: Path, problem: str = "") -> Outcome:
+    """The repository has no profile: propose one from its files, or what you said last time."""
+    suggestion = suggest(clone_dir)
+    said = next((d.answers for d in reversed(run.decisions) if d.kind == "profile"), {})
+    fields = []
+    for name in ASKED:
+        text, why = _QUESTIONS[name]
+        offered = (said.get(name, ""), suggestion.commands.get(name, ""))
+        options = list(dict.fromkeys(filter(None, offered)))
+        default = options[0] if options else ""
+        fields.append(AnswerField(id=name, text=text, why=why, options=options, default=default))
+    source = f"is proposed from {', '.join(suggestion.found)}"
+    if not suggestion.found:
+        source = "is yours to say: there is no pyproject.toml or package.json to propose it from"
+    detail = (
+        f"This repository has no `{PROFILE_FILE}`, so how to check it {source}. Confirm each "
+        f"command, write your own, or write `{_LEAVE_OUT}` to do without it. They are saved as "
+        f"`{PROFILE_FILE}` on the branch of this run."
+    )
+    if problem:
+        detail = f"{problem}\n\n{detail}"
+    return Outcome("no_profile", detail, fields=tuple(fields))
 
 
 def _baseline_acceptance(ctx: StageContext, gate: GateResult, profile: Profile) -> None:

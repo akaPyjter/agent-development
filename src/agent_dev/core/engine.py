@@ -5,15 +5,19 @@ from __future__ import annotations
 import os
 import time
 import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from agent_dev.agents import fence
 from agent_dev.agents.claude import ClaudeRunner
 from agent_dev.agents.codex import CodexRunner
-from agent_dev.agents.roles import ROLES
+from agent_dev.agents.roles import ROLES, Role
 from agent_dev.agents.runner import AgentRequest, AgentResult, AgentRunner, Part
 from agent_dev.agents.simulated import SimulatedRunner
+from agent_dev.agents.skills import note as skills_note
 from agent_dev.config import from_openai, load_settings
 from agent_dev.core.errors import (
     CallLimitReached,
@@ -43,6 +47,7 @@ from agent_dev.core.models import (
     Progress,
     Review,
     Run,
+    SkillsUsed,
     Status,
     Step,
     now,
@@ -53,13 +58,17 @@ from agent_dev.paths import EXAMPLES_DIR
 from agent_dev.stages import STAGES, challenges
 from agent_dev.stages.base import Stage, StageContext, check_findings
 from agent_dev.target import history
+from agent_dev.target.commands import child_processes, stop_processes
 from agent_dev.target.profile import load_profile
 from agent_dev.target.workspace import (
     changed_files,
     commit_all,
     fetch_branch,
     free_branch,
+    git_state,
     head,
+    inspect_repo,
+    put_back,
     remove_clone,
     reset_to,
     restore,
@@ -77,6 +86,11 @@ RECORDED_IN_DOCUMENT = (
     "rounds",
     "acceptance",
 )
+CUT_OFF = (
+    "# The last call was cut off\n\nIt ended before it answered. The files of the repository are "
+    "as it left them: look at what is there, go on from that and return the whole result."
+)
+REFUSALS_SHOWN = 10  # of the commands that the fence around a shell stopped
 
 
 def open_store() -> Store:
@@ -339,11 +353,13 @@ class Pipeline:
                 reset_to(self.clone, run.checkpoint)
                 self.store.drop_outputs(run.id, stage.key, iteration)
             run.checkpoint = head(self.clone)
-            run.progress = Progress(phase=Phase.WORK if stage.role else Phase.GATE)
+            first = Phase.PLAN if stage.plan_model else Phase.WORK if stage.role else Phase.GATE
+            run.progress = Progress(phase=first)
             self.store.save(run)
 
         ctx = StageContext(run, self.store, load_profile(self.clone))
         phases = {
+            Phase.PLAN: self.plan,
             Phase.WORK: self.work,
             Phase.GATE: self.gate,
             Phase.CHALLENGE: self.challenge,
@@ -362,6 +378,76 @@ class Pipeline:
             return None
         return self.store.load_output(self.run.id, stage.key, iteration, stage.output_model)
 
+    def plan(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
+        """The author says how it will do the job, before it changes anything. Code checks that."""
+        run, progress = self.run, self.run.progress
+        job = stage.assignment(ctx)
+        feedback = run.feedback.get(stage.key, "")
+        progress.pages = sorted({*progress.pages, *stage.known_pages(ctx)})
+        skills = stage.skills(ctx, "plan")
+
+        def ask(session: str | None) -> AgentResult:
+            about = [f"# Feedback for this turn\n\n{feedback}"] if feedback else []
+            known = [] if session else [stage.plan_task(ctx), *about]
+            return self.call(
+                stage.role,
+                stage,
+                "plan",
+                iteration,
+                system_prompt=job.prompt,
+                task="\n\n".join(filter(None, [*known, progress.note, skills_note(skills)])),
+                output_model=stage.plan_model,
+                label="plans",
+                feedback=feedback,
+                resume=session,
+                skills=skills,
+            )
+
+        try:
+            try:
+                result = ask(progress.session if progress.note else None)
+            except SessionLost:
+                result = ask(None)
+        except (PlanLimitReached, EnvironmentFailure) as error:
+            restore(self.clone, run.checkpoint, progress.snapshot)
+            self.keep_for_later(stage, error.session)
+            raise
+
+        restore(self.clone, run.checkpoint, progress.snapshot)  # planning leaves no trace
+        plan = result.output
+        self.store.save_output(run.id, f"plan-{stage.key}", iteration, plan)
+        progress.session, progress.session_cost = result.session_id, result.cost_usd
+        progress.pages = sorted({*progress.pages, *result.pages})
+
+        gate = GateResult(
+            gate=f"{stage.gate_id} plan",
+            stage=stage.key,
+            iteration=iteration,
+            attempt=progress.attempt,
+        )
+        stage.plan_gate(ctx, plan, gate)
+        run.gates.append(gate)
+        for check in gate.failures:
+            self.event(f"Gate {gate.gate} failed: {check.name}")
+        if not gate.passed:
+            if progress.attempt > ctx.settings.max_gate_fixes:
+                return Phase.FINISH
+            progress.attempt += 1
+            failures = "\n".join(f"- {c.name}: {c.detail}" for c in gate.failures)
+            progress.note = (
+                f"# Your plan did not pass the check\n\n{failures}\n\nReturn the whole plan again."
+            )
+            return Phase.PLAN
+
+        progress.attempt = 1
+        if stopped := stage.stopped_by(plan):  # it asks before anything is built
+            self.store.save_output(run.id, stage.key, iteration, stopped)
+            progress.note = ""
+            return Phase.GATE
+        progress.plan = stage.plan_text(ctx, plan)
+        progress.note = stage.build_note(ctx, progress.plan)
+        return Phase.WORK
+
     def work(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
         """The author does its job, or reacts to what the gate or the Analyst said."""
         run, progress = self.run, self.run.progress
@@ -369,6 +455,7 @@ class Pipeline:
         before = self.result(stage, iteration)
         feedback = run.feedback.get(stage.key, "")
         progress.pages = sorted({*progress.pages, *stage.known_pages(ctx)})
+        skills = stage.skills(ctx, "work")
         with stage.environment(ctx) as extra:
 
             def ask(session: str | None) -> AgentResult:
@@ -381,7 +468,9 @@ class Pipeline:
                     "answer" if progress.answering else "work",
                     iteration,
                     system_prompt=job.prompt,
-                    task="\n\n".join(filter(None, [*known, extra, progress.note])),
+                    task="\n\n".join(
+                        filter(None, [*known, extra, progress.note, skills_note(skills)])
+                    ),
                     output_model=(
                         challenges.reply_model(job.output_model)
                         if progress.answering
@@ -392,12 +481,17 @@ class Pipeline:
                     effort=job.effort,
                     feedback=feedback,
                     resume=session,
+                    skills=skills,
                 )
 
             try:
-                result = ask(progress.session if progress.note else None)
-            except SessionLost:
-                result = ask(None)
+                try:
+                    result = ask(progress.session if progress.note else None)
+                except SessionLost:
+                    result = ask(None)
+            except (PlanLimitReached, EnvironmentFailure) as error:
+                self.keep_for_later(stage, error.session)
+                raise
 
         answer = result.output
         if progress.answering:
@@ -408,6 +502,18 @@ class Pipeline:
         progress.session, progress.session_cost = result.session_id, result.cost_usd
         progress.pages = sorted({*progress.pages, *result.pages})
         return Phase.GATE
+
+    def keep_for_later(self, stage: Stage, session: str) -> None:
+        """A call of an author with a shell that was cut off may have done most of its work: the
+        next one goes on from it."""
+        progress = self.run.progress
+        if not session or not stage.role or not ROLES[stage.role].has_shell:
+            return
+        progress.session = session
+        if CUT_OFF not in progress.note:
+            progress.note = "\n\n".join(filter(None, [progress.note, CUT_OFF]))
+        progress.snapshot = snapshot(self.clone)
+        self.store.save(self.run)
 
     def gate(self, ctx: StageContext, stage: Stage, iteration: int) -> Phase:
         run, progress = self.run, self.run.progress
@@ -434,6 +540,8 @@ class Pipeline:
         progress.attempt += 1
         failures = "\n".join(f"- {c.name}: {c.detail}" for c in gate.failures)
         progress.note = f"# Your result did not pass the gate\n\n{failures}"
+        if progress.plan:
+            progress.note += f"\n\n# The plan that you accepted\n\n{progress.plan}"
         if progress.answering:
             progress.note += "\n\nCorrect it, and answer every challenge again."
         return Phase.WORK
@@ -533,7 +641,7 @@ class Pipeline:
             output_model: type[BaseModel],
             label: str,
         ) -> BaseModel:
-            return self.call(
+            result = self.call(
                 role,
                 stage,
                 part,
@@ -542,7 +650,10 @@ class Pipeline:
                 task=task,
                 output_model=output_model,
                 label=label,
-            ).output
+            )
+            # what it opened may be the source of what it writes
+            self.run.progress.pages = sorted({*self.run.progress.pages, *result.pages})
+            return result.output
 
         if done := stage.keep(ctx, self.result(stage, iteration), iteration, ask):
             self.event(done)
@@ -593,18 +704,21 @@ class Pipeline:
         effort: str = "",
         feedback: str = "",
         resume: str | None = None,
+        skills: tuple[str, ...] = (),
     ) -> AgentResult:
         run = self.run
         if run.agent_calls >= run.call_limit:
             raise CallLimitReached
         settings = load_settings()  # read again: you may have changed a model in the panel
         role = ROLES[role_key]
+        if role.has_shell and not run.scenario:
+            fence.require(settings, self.store.workspace, self.event)
         request = AgentRequest(
             role=role,
             stage=stage.key,
             part=part,
             iteration=iteration,
-            attempt=run.progress.attempt if part in ("work", "answer") else 1,
+            attempt=run.progress.attempt if part in ("plan", "work", "answer") else 1,
             system_prompt=system_prompt,
             task=task,
             output_model=output_model,
@@ -616,6 +730,8 @@ class Pipeline:
             feedback=feedback,
             resume=resume,
             pages=tuple(run.progress.pages),
+            profile=load_profile(self.clone) if role.has_shell else None,
+            skills=skills,
         )
         purpose = ", ".join(
             filter(
@@ -630,7 +746,8 @@ class Pipeline:
         kind = "simulated" if run.scenario else "Codex" if from_openai(request.model) else "Claude"
         self.event(f"{role.title}: {purpose} ({request.model}, {request.effort}, {kind})")
         started = time.monotonic()
-        result = self.runner(request.model).run(request)
+        with self.watched(role):
+            result = self.runner(request.model).run(request)
         run.agent_calls += 1
         run.usage.append(
             CallRecord(
@@ -652,7 +769,48 @@ class Pipeline:
             self.event(f"{result.model} answered instead of {request.model}")
         if result.note:
             self.event(result.note)
+        if result.skills:
+            self.note_skills(stage.key, iteration, result.skills)
+        for line in result.refused[:REFUSALS_SHOWN]:
+            self.event(f"The fence refused the {role.title}: {line}")
+        if more := len(result.refused[REFUSALS_SHOWN:]):
+            self.event(f"The fence refused the {role.title} {more} more command(s)")
         return result
+
+    def note_skills(self, stage: str, iteration: int, skills: tuple[str, ...]) -> None:
+        name = f"skills-{stage}"
+        used = self.store.load_output(self.run.id, name, iteration, SkillsUsed) or SkillsUsed()
+        used.names = list(dict.fromkeys([*used.names, *skills]))
+        self.store.save_output(self.run.id, name, iteration, used)
+
+    @contextmanager
+    def watched(self, role: Role) -> Iterator[None]:
+        """Around a call of an agent with a shell: what it left running is stopped, and what it
+        did to git is undone. Only the orchestrator commits."""
+        if not role.has_shell:
+            yield
+            return
+        before, processes = git_state(self.clone), child_processes()
+        yours = self.your_repository()
+        try:
+            yield
+        finally:
+            if stopped := stop_processes(child_processes() - processes):
+                self.event(f"Stopped {stopped} process(es) that the {role.title} left running")
+            if undone := put_back(self.clone, before):
+                self.event(f"Undone after the {role.title}: {', '.join(undone)}")
+            if self.your_repository() != yours:
+                self.event(
+                    f"Your repository changed while the {role.title} worked; agent-dev did not "
+                    "change it"
+                )
+
+    def your_repository(self) -> object:
+        """What of your repository an agent could change, to see that it did not."""
+        try:
+            return inspect_repo(Path(self.run.repo))
+        except EnvironmentFailure as error:
+            return str(error)
 
     # --- the accepted result ---
 

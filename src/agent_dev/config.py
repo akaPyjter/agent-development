@@ -87,6 +87,13 @@ JOBS = (
         reads_only=True,
     ),
     Job("ARCHITECT", "Architect", effort="high"),
+    Job(
+        "ARCHITECT_STANDARDS",
+        "Architect: code standards",
+        model="claude-sonnet-5-6",
+        help="Keeps CODE_STANDARDS.md of the target repository, when it is missing or lacks "
+        "something",
+    ),
     Job("DEVELOPER", "Developer"),
     Job("QA", "QA"),
     Job("STORY_REVIEWER", "Story reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
@@ -103,6 +110,14 @@ JOBS = (
     ),
     Job("DESIGN_REVIEWER", "Design reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
     Job("CODE_REVIEWER", "Code reviewer", mode="advisory", modes=REVIEW_MODES, reads_only=True),
+    Job(
+        "FENCE_PROBE",
+        "Check of the shell fence",
+        model="claude-haiku-5-5",
+        effort="low",
+        help="Tries to get out of the fence around the shell, once for each version of Claude "
+        "Code, before a Developer gets a shell (also: agent-dev doctor)",
+    ),
 )
 
 
@@ -137,6 +152,13 @@ def _fields() -> tuple[Field, ...]:
         ),
         Field("ANALYST_MIN_PASSES", "3", "int", 3, 5, "Draft, checks and final pass together"),
         Field("ANALYST_MAX_PASSES", "5", "int", 3, 5, "The end, even if a check asks for more"),
+        Field(
+            "DEVELOPER_SKILLS",
+            "on",
+            "mode",
+            help="on = the Developer reads skills of src/agent_dev/skills; off to compare",
+            choices=SWITCH,
+        ),
         Field("MAX_AGENT_CALLS", "40", "int", 1, 500, "Calls per run before asking you"),
         Field("MAX_GATE_FIXES", "2", "int", 0, 10, "Times an author may fix a rejected result"),
         Field("MAX_DEV_QA_ROUNDS", "3", "int", 1, 20, "Developer-QA rounds before asking you"),

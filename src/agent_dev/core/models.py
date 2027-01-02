@@ -197,9 +197,16 @@ class CallRecord(BaseModel):
     at: str = Field(default_factory=now)
 
 
+class SkillsUsed(BaseModel):
+    """The skills that the author of a turn read."""
+
+    names: list[str] = Field(default_factory=list)
+
+
 class Phase(StrEnum):
     """The parts of a stage's turn, in order. Each makes at most one agent call."""
 
+    PLAN = "plan"  # the author says how it will do the job; only for stages that ask for it
     WORK = "work"  # the author does the job, or reacts to a failed gate or a challenge
     GATE = "gate"  # code checks the result
     CHALLENGE = "challenge"  # the Analyst, or for the design the attacker, questions it once
@@ -216,6 +223,7 @@ class Progress(BaseModel):
     session: str | None = None  # the author's, to continue it
     session_cost: float = 0.0
     note: str = ""  # what the author has to react to
+    plan: str = ""  # the checked plan of this turn, said again when the result is turned down
     answering: bool = False  # the note holds challenges
     pages: list[str] = []  # of the web, that the author may open and name as a source
     snapshot: str | None = None  # the clone after the last finished phase

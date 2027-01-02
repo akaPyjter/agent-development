@@ -1,8 +1,9 @@
-"""PRODUCT.md, DESIGN.md, SPEC.md and ARCHITECTURE.md in the root of the target repository.
+"""PRODUCT.md, DESIGN.md, SPEC.md, ARCHITECTURE.md and CODE_STANDARDS.md in the root of the target
+repository.
 
-The Product Owner keeps the first three, the Architect the last. Like the knowledge base they hold
-numbered entries with a source that was checked, see `entries.py`. The field descriptions are part
-of the prompt.
+The Product Owner keeps the first three, the Architect the last two. Like the knowledge base they
+hold numbered entries with a source that was checked, see `entries.py`. The field descriptions are
+part of the prompt.
 """
 
 from __future__ import annotations
@@ -95,16 +96,59 @@ names its source. The program adds a protection once a test proves it.
     {"boundaries": "Trust boundaries", "rules": "Rules", "limits": "Limits"},
     max_entries=40,
     max_new=MAX_NEW,
+    author="Architect",
+)
+
+STANDARDS = EntryFile(
+    "CODE_STANDARDS.md",
+    "C",
+    f"""# Code standards
+
+How code is written in this repository, so that a change looks like the code around it. The
+Architect of agent-dev keeps the numbered entries, and each of them names its source. What a linter
+or formatter checks is not repeated here, and what holds the system together is in ARCHITECTURE.md.
+{_NOTE}
+
+## {NOTES}
+""",
+    {
+        "structure": "Structure",
+        "reuse": "Reuse",
+        "naming": "Naming",
+        "errors": "Errors and logging",
+        "tests": "Tests",
+        "comments": "Comments",
+        "dependencies": "Dependencies",
+    },
+    max_entries=40,
+    max_new=20,
+    author="Architect",
+    aliases=(  # a repository that keeps such a file gets no second one
+        "CODING_STANDARDS.md",
+        "CODE-STANDARDS.md",
+        "CODING-STANDARDS.md",
+        "CODE_GUIDELINES.md",
+        "CODING_GUIDELINES.md",
+        "CODING_CONVENTIONS.md",
+        "CONVENTIONS.md",
+    ),
 )
 
 PRODUCT_OWNER_FILES = (PRODUCT, DESIGN, SPEC)
-FILES = {"product": PRODUCT, "design": DESIGN, "spec": SPEC, "architecture": ARCHITECTURE}
+FILES = {
+    "product": PRODUCT,
+    "design": DESIGN,
+    "spec": SPEC,
+    "architecture": ARCHITECTURE,
+    "standards": STANDARDS,
+}
 _POINTERS = {
     "product": "says what the product is for, what comes next and what was turned down",
     "design": "says how the application looks: whatever people see follows it",
     "spec": "says how the application behaves today, area by area",
     "architecture": "says where trust ends, what every change follows and what the system is built "
     "for",
+    "standards": "says how code is written here",
 }
 
 
@@ -195,6 +239,36 @@ class ArchitectureChange(_Change):
         "code",
         description="code: a quote from a file that shows it. user: a quote from the request or an "
         "answer.",
+    )
+
+
+class StandardsChange(_Change):
+    section: (
+        Literal[
+            "structure",
+            "reuse",
+            "naming",
+            "errors",
+            "tests",
+            "comments",
+            "dependencies",
+        ]
+        | None
+    ) = Field(None, description="add: the part it belongs to.")
+    source: Literal["code", "user", "web", "own"] = Field(
+        "code",
+        description="code: a quote from a file that shows the convention. user: a quote from the "
+        "request, an answer or a comment. web: a page that you opened. own: your proposal, for "
+        "what the repository does not decide yet.",
+    )
+    url: str = Field("", description="source web: the address of the page.")
+
+
+class StandardsKeeping(BaseModel):
+    """What the Architect returns when it keeps CODE_STANDARDS.md."""
+
+    standards: list[StandardsChange] = Field(
+        [], description="Changes to CODE_STANDARDS.md. An empty list is a good answer."
     )
 
 

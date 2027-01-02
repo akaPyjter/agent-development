@@ -6,12 +6,18 @@ import uuid
 TASK = re.compile(
     r'data-testid="task-(\d+)" data-done="(true|false)">.*?<span>(.*?)</span>', re.DOTALL
 )
-CHOSEN = re.compile(r'data-testid="filter-(\w+)" aria-current="page"')
+LINK = re.compile(r"<a\b[^>]*>")
 
 
 def tasks(page: str) -> dict[str, tuple[int, bool]]:
     """Title to (id, done) of the listed tasks."""
     return {title: (int(number), done == "true") for number, done, title in TASK.findall(page)}
+
+
+def chosen(page: str) -> list[str]:
+    """The filters that the page marks as the current one, however their links are written."""
+    marked = (tag for tag in LINK.findall(page) if re.search(r'aria-current="(?!false")', tag))
+    return [found[1] for tag in marked if (found := re.search(r'data-testid="filter-(\w+)"', tag))]
 
 
 def toggle(client, task_id: int, status: str = "all"):
@@ -32,7 +38,7 @@ def test_ac_1_all_is_the_default_and_lists_every_task(client):
     done_title, _ = add(client, done=True)
     page = client.get("/").text
     assert {open_title, done_title} <= tasks(page).keys()
-    assert CHOSEN.findall(page) == ["all"]
+    assert chosen(page) == ["all"]
 
 
 def test_ac_2_active_lists_only_open_tasks(client):
@@ -42,7 +48,7 @@ def test_ac_2_active_lists_only_open_tasks(client):
     shown = tasks(page)
     assert open_title in shown and done_title not in shown
     assert not any(done for _, done in shown.values())
-    assert CHOSEN.findall(page) == ["active"]
+    assert chosen(page) == ["active"]
 
 
 def test_ac_3_done_lists_only_done_tasks(client):
@@ -52,7 +58,7 @@ def test_ac_3_done_lists_only_done_tasks(client):
     shown = tasks(page)
     assert done_title in shown and open_title not in shown
     assert all(done for _, done in shown.values())
-    assert CHOSEN.findall(page) == ["done"]
+    assert chosen(page) == ["done"]
 
 
 def test_ac_4_an_empty_result_shows_a_message(client):
@@ -71,11 +77,11 @@ def test_ac_5_marking_a_task_keeps_the_chosen_filter(client):
     response = toggle(client, task_id, "active")
     assert response.url.params.get("status") == "active"
     assert title not in tasks(response.text)
-    assert CHOSEN.findall(response.text) == ["active"]
+    assert chosen(response.text) == ["active"]
 
 
 def test_sec_1_a_status_from_the_address_never_reaches_the_page(client):
     add(client)
     page = client.get("/", params={"status": '"><script>alert(1)</script>'}).text
     assert "<script>" not in page
-    assert CHOSEN.findall(page) == ["all"]
+    assert chosen(page) == ["all"]

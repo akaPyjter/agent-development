@@ -270,6 +270,11 @@ class TechDesign(BaseModel):
     sources: list[Source] = Field(
         [], description="Every page of the web that changed something in this design."
     )
+    standards: list[str] = Field(
+        [],
+        description="What CODE_STANDARDS.md lacks or has wrong for building this feature, one "
+        "point each. The file is then brought up to date before the Developer starts. Often none.",
+    )
     changes: list[str] = Field(
         [],
         description="Only when the design was sent back: what you changed, one thing each.",

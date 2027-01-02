@@ -97,6 +97,8 @@ class SimulatedRunner:
         time.sleep(self.delay)
         sequence = self.scenario.get(name) or self.defaults[name]
         answer = sequence[min(request.iteration, len(sequence)) - 1]
+        if isinstance(answer, list):  # one for each try of the turn, the last one from then on
+            answer = answer[min(request.attempt, len(answer)) - 1]
         work = self.answers.get(answer, {})
         placeholders = {"{spec}": request.spec_dir, "{feedback}": request.feedback}
 

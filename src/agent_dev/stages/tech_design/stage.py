@@ -1,7 +1,7 @@
 import re
 from collections.abc import Collection
 from datetime import date
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from agent_dev.core.flow import Outcome
@@ -22,17 +22,21 @@ from agent_dev.stages.story.contract import Story
 from agent_dev.stages.tech_design.contract import TechDesign
 from agent_dev.stages.wording import CLAIMS, vague
 from agent_dev.target import packages
-from agent_dev.target.entries import MAX_QUOTE, MAX_TEXT
+from agent_dev.target.entries import MAX_QUOTE, MAX_TEXT, FileReport
 from agent_dev.target.evidence import address, inside, is_quoted, plain
 from agent_dev.target.project_files import (
     ARCHITECTURE,
     PRODUCT,
+    STANDARDS,
     ArchitectureChange,
     ProductChange,
     ProjectReport,
+    StandardsChange,
+    StandardsKeeping,
 )
 
-PROJECT_FILES = ("spec", "design", "architecture")
+PROJECT_FILES = ("spec", "design", "architecture", "standards")
+CODE_RULES = Path(__file__).parent.parent / "_shared" / "code.md"
 
 
 class TechDesignStage(Stage):
@@ -58,6 +62,7 @@ class TechDesignStage(Stage):
             f"The approved story is `{spec}/02-story.md`. The analysis is "
             f"`{spec}/01-analysis.md`. Today is {date.today()}.",
             ARCHITECTURE.state(ctx.clone),
+            STANDARDS.state(ctx.clone),
         ]
         if previous := ctx.run.iterations.get(self.key):
             parts.append(f"Your previous design is in `{spec}/{self.document}`.")
@@ -156,22 +161,71 @@ class TechDesignStage(Stage):
         message = "\n".join([*risks, *decisions, *disagreements(attacks)])
         return Outcome("risky" if risks else "decide", message)
 
-    # --- ARCHITECTURE.md and the backlog ---
+    # --- ARCHITECTURE.md, the backlog and CODE_STANDARDS.md ---
 
     def keep(self, ctx: StageContext, output: TechDesign, iteration: int, ask: Ask) -> str:
-        """No agent is asked: the Architect's result holds the changes, and code checks them."""
+        """The Architect's result holds the changes to the first two, and code checks them. The
+        standards are a call of their own, and only when something is missing or out of date."""
         if output.verdict != "ready":
             return ""
+        standards = None
+        if _standards_need_work(ctx, output):  # asked before anything is written
+            standards = self._ask_for_standards(ctx, output, ask)
         words = ctx.user_words()
         report = ProjectReport()
-        plans = ctx.run.spec_dir  # ARCHITECTURE.md says how the application is today
-        report.add(ARCHITECTURE.update(ctx.clone, _new_to_architecture(ctx, output), words, plans))
+        # ARCHITECTURE.md says how the application is today
+        plans = ctx.run.spec_dir
+        architecture = _new_to_architecture(ctx, output)
+        report.add(ARCHITECTURE.update(ctx.clone, architecture, words, plans=plans))
         report.add(PRODUCT.update(ctx.clone, _holes_for_later(ctx, output), words))
+        if standards is not None:
+            report.add(_write_standards(ctx, standards))
         ctx.store.save_output(ctx.run.id, f"knowledge-{self.key}", iteration, report)
         return report.summary()
 
+    def _ask_for_standards(
+        self, ctx: StageContext, design: TechDesign, ask: Ask
+    ) -> list[StandardsChange]:
+        gaps = "\n".join(f"- {gap}" for gap in design.standards)
+        task = "\n\n".join(
+            filter(
+                None,
+                [
+                    feature_brief(ctx, ("standards", "architecture")),
+                    f"The design of this feature is `{ctx.run.spec_dir}/{self.document}`.",
+                    f"The Architect found this missing or wrong:\n{gaps}" if gaps else "",
+                    STANDARDS.state(ctx.clone),
+                ],
+            )
+        )
+        prompt = "\n".join([self.prompt("standards.md"), CODE_RULES.read_text(encoding="utf-8")])
+        label = "keeps CODE_STANDARDS.md"
+        return ask("standards", "files", prompt, task, StandardsKeeping, label).standards
+
     def template_values(self, ctx: StageContext, turns: list[Turn]) -> dict[str, Any]:
         return {"project": ProjectReport.together([turn.knowledge for turn in turns])}
+
+
+def _standards_need_work(ctx: StageContext, design: TechDesign) -> bool:
+    missing = STANDARDS.find(ctx.clone) is None
+    return missing or bool(design.standards) or bool(STANDARDS.outdated(ctx.clone))
+
+
+def _write_standards(ctx: StageContext, changes: list[StandardsChange]) -> FileReport:
+    """A rule says what to do. One that only says how good the code should be is left out."""
+    empty = [change for change in changes if vague([change.text], also=CLAIMS)]
+    report = STANDARDS.update(
+        ctx.clone,
+        [change for change in changes if change not in empty],
+        ctx.user_words(),
+        pages=ctx.run.progress.pages,
+        not_proof=ctx.run.spec_dir,
+    )
+    report.refused += [
+        f"{change.action} {change.id or change.text}: it says how good, not what to do"
+        for change in empty
+    ]
+    return report
 
 
 def _new_to_architecture(ctx: StageContext, design: TechDesign) -> list[ArchitectureChange]:

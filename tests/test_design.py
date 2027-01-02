@@ -20,7 +20,13 @@ from agent_dev.stages.tech_design.contract import (
 )
 from agent_dev.target import packages
 from agent_dev.target.profile import load_profile
-from agent_dev.target.project_files import ARCHITECTURE, PRODUCT
+from agent_dev.target.project_files import (
+    ARCHITECTURE,
+    PRODUCT,
+    STANDARDS,
+    ProjectReport,
+    StandardsChange,
+)
 from agent_dev.target.workspace import head
 
 STAGE = STAGES["tech_design"]
@@ -228,7 +234,23 @@ def test_a_serious_finding_of_the_reviewer_is_an_open_risk(ctx):
     assert (found.result, found.detail) == ("risky", "The reviewer: It is open.")
 
 
+def standards_keeper(*changes):
+    """Stands for the call that keeps CODE_STANDARDS.md."""
+    asked = []
+
+    def ask(role, part, system_prompt, task, output_model, label):
+        asked.append((role, part, system_prompt, task))
+        return output_model(standards=list(changes))
+
+    return ask, asked
+
+
+def rule(text, **values):
+    return StandardsChange(action="add", section="structure", text=text, why="w", **values)
+
+
 def test_architecture_and_backlog_are_kept_without_asking_an_agent(ctx):
+    (ctx.clone / "CODE_STANDARDS.md").write_text("# Ours\n", encoding="utf-8")
     fixed = {"severity": "high", "harm": "h", "fixed_by": "SEC-1"}
     closed = Weakness(file="app.py", quote="return render(store.all())", **fixed)
     result = design(lambda d: d.weaknesses.append(closed))
@@ -249,3 +271,55 @@ def test_architecture_and_backlog_are_kept_without_asking_an_agent(ctx):
 def test_a_story_that_is_sent_back_keeps_nothing(ctx):
     assert STAGE.keep(ctx, blocked(), 1, ask=None) == ""
     assert not (ctx.clone / "ARCHITECTURE.md").exists()
+    assert not (ctx.clone / "CODE_STANDARDS.md").exists()
+
+
+def test_the_standards_are_written_when_there_are_none(ctx):
+    ctx.spec.mkdir(parents=True, exist_ok=True)
+    (ctx.spec / "02-story.md").write_text("Tasks are filtered.\n", encoding="utf-8")
+    ask, asked = standards_keeper(
+        rule("Routes hold no rules about tasks.", file="app.py", quote="def home()"),
+        rule("One module for one subject.", source="own"),
+        rule("Write robust, scalable code.", source="own"),
+        rule("Follow the story.", file=f"{ctx.run.spec_dir}/02-story.md", quote="are filtered"),
+    )
+
+    summary = STAGE.keep(ctx, design(), 1, ask)
+
+    assert "CODE_STANDARDS.md: 2 change(s), 2 left out" in summary
+    ((role, part, prompt, task),) = asked
+    assert (role, part) == ("standards", "files")
+    assert "# Good code" in prompt and "There is no CODE_STANDARDS.md yet." in task
+    text = (ctx.clone / "CODE_STANDARDS.md").read_text(encoding="utf-8")
+    assert "Source: proposed by the Architect, 20" in text
+    (first, second) = STANDARDS.read(ctx.clone)
+    assert (first.id, first.file, second.proposed) == ("C-1", "app.py", True)
+    report = ctx.output("knowledge-tech_design", 1, ProjectReport)
+    refused = " ".join(report.files[-1].refused)
+    assert "it says how good, not what to do" in refused and "how it is going to be" in refused
+
+
+def test_standards_of_the_repository_are_used_and_no_second_file_is_made(ctx):
+    own = ctx.clone / "CODING_STANDARDS.md"
+    own.write_text("# Ours\n\nNo globals.\n", encoding="utf-8")
+    assert STAGE.keep(ctx, design(), 1, ask=None)  # nothing is missing: nobody is asked
+
+    ask, asked = standards_keeper(rule("Tests go to tests/unit.", source="own"))
+    gap = design(lambda d: d.standards.append("Where tests go is not said."))
+    STAGE.keep(ctx, gap, 2, ask)
+
+    assert "Where tests go is not said." in asked[0][3]
+    assert not (ctx.clone / "CODE_STANDARDS.md").exists()
+    text = own.read_text(encoding="utf-8")
+    assert "No globals." in text and "**C-1** Tests go to tests/unit." in text
+
+
+def test_a_rule_whose_proof_is_gone_asks_for_the_standards_again(ctx):
+    ask, _ = standards_keeper(rule("The page lists tasks.", file="app.py", quote="def home()"))
+    STAGE.keep(ctx, design(), 1, ask)
+    (ctx.clone / "app.py").write_text("changed\n", encoding="utf-8")
+
+    ask, asked = standards_keeper()
+    STAGE.keep(ctx, design(), 2, ask)
+
+    assert "correct or remove each of them: C-1" in asked[0][3]

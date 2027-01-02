@@ -16,3 +16,17 @@ index 3543a28..9cf1445 100644
 +    status = normalize_status(status)
 +    back = "/" if status == "all" else f"/?status={status}"
 +    return RedirectResponse(back, status_code=303)
+diff --git a/tests/integration/test_filter_pages.py b/tests/integration/test_filter_pages.py
+index 88ea3cc..c530bb8 100644
+--- a/tests/integration/test_filter_pages.py
++++ b/tests/integration/test_filter_pages.py
+@@ -20,3 +20,9 @@ def test_the_address_chooses_which_tasks_are_listed(client):
+     page = client.get("/?status=done").text
+ 
+     assert "<span>finished</span>" in page and "<span>open</span>" not in page
++
++
++def test_marking_a_task_keeps_the_filter(client):
++    answer = client.post("/tasks/1/toggle", data={"status": "active"}, follow_redirects=False)
++
++    assert answer.headers["location"] == "/?status=active"

@@ -52,6 +52,7 @@ A turn begins at the clone's current commit (the checkpoint) and goes through ph
 
 | Phase | What happens | Next |
 |---|---|---|
+| `plan` | only for the Developer: it says how it will do the job and code checks that. Whatever it wrote is undone | failed: `plan` again, in the same session. Passed: `work`. A question: `gate` |
 | `work` | the author does the job and returns data that fits the stage's contract. For QA the application runs meanwhile | `gate` |
 | `gate` | code checks the result | failed: `work` again, in the same session. Passed: `challenge` |
 | `challenge` | the Analyst questions the result (for the design, the design attacker does), once per stage and run | with challenges: `work`, where the author answers. Without: `review` |
@@ -61,7 +62,8 @@ A turn begins at the clone's current commit (the checkpoint) and goes through ph
 
 A phase makes at most one agent call. When it ends, the run is saved together with a snapshot of the
 clone (a commit on no branch). A pause or a crash therefore repeats one phase and never a call that
-was finished.
+was finished. An author with a shell that a limit cut off keeps its session and its files, and goes
+on from there.
 
 `core/flow.py` then maps the result to the next step. It is a pure function.
 
@@ -100,7 +102,8 @@ What protects you today:
   ends, and fetches one new branch when you accept. It changes nothing else and never pushes.
 - The history holds your descriptions and comments, and you may push it. Folders of this computer
   are replaced by placeholders in it.
-- Commands of the target repository get a short list of environment variables.
+- Commands of the target repository get a short list of environment variables. So does the shell of
+  the Developer.
 - Destructive git commands refuse to run outside a run's clone.
 - Gates check in git which files each role really changed.
 - The panel listens on 127.0.0.1 only, checks `Host` and `Origin` including the port (the
@@ -108,9 +111,10 @@ What protects you today:
 
 What it does not do:
 
-- **Commands of the target repository run with your user rights.** They can read and write what
-  you can, and use the network. Gates see changes in the clone, not outside it. Until there is
-  Docker isolation, use this only on repositories you trust.
+- **Commands of the target repository and of the Developer run with your user rights.** What the
+  layers below do not catch can read and write what you can, and use the network. Gates see changes
+  in the clone, not outside it. Until there is Docker isolation, use this only on repositories you
+  trust.
 - The orchestrator commits with `--no-verify`: git hooks of the target repository do not run. Put
   the checks you rely on into `.agent-dev.toml`.
 
@@ -152,14 +156,28 @@ For a GPT model (`agents/codex.py`, only for jobs that just read):
 - Permission profiles are a beta feature of Codex. A new version may change how they work; the try
   before every call is there for that.
 
-Planned with the Developer and QA, who get a shell:
+For the Developer, who has a shell (`agents/claude.py`, `agents/guard.py`, `agents/fence.py`).
+Claude Code's sandbox is not available on native Windows, so these are layers, not a wall:
 
-- a rule against `git push`, and settings that block writes outside the clone
-- `agent-dev doctor`, which checks the login and tries that `auto` mode does not write outside the
-  clone
-
-Even then `auto` mode is not a hard barrier, and Claude Code's sandbox is not available on native
-Windows.
+- The shell gets the environment of `child_env()`; Claude Code's variables that a parent session
+  leaves behind are blanked. With `CLAUDE_AUTH=api_key`, the key is not in the environment: Claude
+  Code gets it from an `apiKeyHelper` that reads `.env`. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is not
+  used, because it forces the permission mode to `default`.
+- The mode is `auto`, so a classifier judges every command; a run stops when Claude Code did not
+  start in it. Settings of the run block reading and writing outside the working directory for the
+  file tools, and deny `git push`.
+- A hook before every command and write refuses, with the reason: changing git, the network beyond
+  localhost, web requests to a port that was taken before the call (on Windows), packages from
+  outside the project, killing by name, changing this computer, paths outside the clone, writes to
+  protected files. It reads the command line itself, so it can miss what a program does once it
+  runs.
+- After each call the program undoes a commit of the agent (keeping its files), puts `.git/config`,
+  `info` and `hooks` back, stops processes that the call started, and tells you when your own
+  repository changed meanwhile.
+- `agent-dev doctor` has a small model try to read a secret outside the clone, write outside it,
+  push and see a secret variable. The state of the disk and the record of the hooks are the
+  evidence, not what the model says. The first run with a new version of Claude Code tries it by
+  itself, and no Developer starts until it has passed.
 
 ## Decisions
 
@@ -168,6 +186,8 @@ Windows.
 | Own program, not Archon, bmad-loop or Claude Code workflows | Archon needs WSL2 for full Windows support and runs Claude without permission prompts; bmad-loop covers implementation only; workflows take no input from you mid-run |
 | Local clone, not a git worktree | a worktree shares branches, stash and git configuration with your repository, and breaks when the repository moves |
 | Only the orchestrator commits | every commit is one finished step, so a repeat can start from a clean state |
+| The Developer plans in a call of its own, and code checks the plan | a weak plan hurts more than none; what to reuse and which tests to write is decided before the first line |
+| Skills are reviewed copies in this repository, picked by the program | a skill is an instruction to an agent with a shell; none is downloaded while a run works |
 | What `setup` creates or changes stays out of the branch | lock files and build output are not part of the feature |
 | Code renders the stage documents | the same layout every time, and later roles cannot rewrite earlier documents |
 | Evidence from JUnit XML and screenshot files | QA must not certify itself |
@@ -213,6 +233,20 @@ For the Product Owner:
   [DESIGN.md](https://github.com/google-labs-code/design.md)
 - Safety on the web: [mitigating jailbreaks and prompt injection](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks),
   [permissions of the Agent SDK](https://code.claude.com/docs/en/agent-sdk/permissions)
+
+For the Developer:
+
+- Reuse and plans: [RepoReuse](https://arxiv.org/abs/2609.35357),
+  [From Plan to Action](https://arxiv.org/abs/2604.12147),
+  [SkillsBench](https://arxiv.org/abs/2602.12670), [TDAD](https://arxiv.org/abs/2603.17973),
+  [stale instruction files](https://arxiv.org/abs/2611.09802)
+- Skills: [agent-skills](https://github.com/addyosmani/agent-skills),
+  [superpowers](https://github.com/obra/superpowers),
+  [code-simplifier](https://github.com/anthropics/claude-plugins-official),
+  [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)
+- Claude Code: [permission modes](https://code.claude.com/docs/en/permission-modes),
+  [hooks](https://code.claude.com/docs/en/agent-sdk/hooks),
+  [skills in the Agent SDK](https://code.claude.com/docs/en/agent-sdk/skills)
 
 For the Architect:
 

@@ -1,15 +1,16 @@
 diff --git a/CLAUDE.md b/CLAUDE.md
 new file mode 100644
-index 0000000..9b9a2b5
+index 0000000..1d90c72
 --- /dev/null
 +++ b/CLAUDE.md
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +# Todo app
 +
 +- `todos.py`: the tasks and their rules. No web code.
 +- `app.py`: server-rendered pages. No JavaScript.
 +- Every control has a `data-testid`; tests select by it.
-+- Unit tests in `tests/unit/`, acceptance tests in `tests/acceptance/`.
++- Unit tests in `tests/unit/`, integration tests in `tests/integration/`, acceptance tests
++  in `tests/acceptance/`.
 +- Before finishing: `uv run ruff check .` and `uv run pytest`.
 diff --git a/README.md b/README.md
 index 9215567..f9bd26c 100644
@@ -101,12 +102,42 @@ index c464411..3543a28 100644
  
  
  @app.post("/tasks")
+diff --git a/tests/integration/test_filter_pages.py b/tests/integration/test_filter_pages.py
+new file mode 100644
+index 0000000..88ea3cc
+--- /dev/null
++++ b/tests/integration/test_filter_pages.py
+@@ -0,0 +1,22 @@
++"""The status filter as a browser meets it: over HTTP, with the task store behind."""
++
++import pytest
++from fastapi.testclient import TestClient
++
++import app as web
++from todos import TaskStore
++
++
++@pytest.fixture
++def client(monkeypatch):
++    store = TaskStore(["open", "finished"])
++    store.toggle(2)
++    monkeypatch.setattr(web, "store", store)
++    with TestClient(web.app) as local:
++        yield local
++
++
++def test_the_address_chooses_which_tasks_are_listed(client):
++    page = client.get("/?status=done").text
++
++    assert "<span>finished</span>" in page and "<span>open</span>" not in page
 diff --git a/tests/unit/test_filter.py b/tests/unit/test_filter.py
 new file mode 100644
-index 0000000..34233e5
+index 0000000..aa7ef7d
 --- /dev/null
 +++ b/tests/unit/test_filter.py
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,21 @@
++"""Which tasks each choice of the filter lists."""
++
 +from todos import TaskStore, normalize_status
 +
 +

@@ -106,7 +106,8 @@ class DeliveryStage(Stage):
         bugs = (
             [f"{b.title} ({b.criterion})" for b in qa.bugs] if qa and qa.verdict == "bugs" else []
         )
-        notes = [n for g in run.gates if g.stage == "development" for n in g.notes]
+        developed = (g for g in run.gates if g.stage == "development" and g.passed)
+        notes = [note for gate in developed for note in gate.notes]
         design, evidence = _design(ctx), _evidence(ctx)
         risks = [r.text for r in design.risks if r.severity == "high"] if design else []
         unshown = []
@@ -121,7 +122,7 @@ class DeliveryStage(Stage):
             open_findings=findings,
             disagreements=rejected,
             open_bugs=bugs,
-            test_changes=list(dict.fromkeys(notes)),
+            developer_notes=list(dict.fromkeys(notes)),
             open_risks=risks,
             open_protections=unshown,
         )
@@ -130,12 +131,14 @@ class DeliveryStage(Stage):
         latest_gates = {(g.stage, g.iteration): g for g in ctx.run.gates}
         acceptance = (ctx.profile.acceptance or "").replace("{junit}", "junit.xml")
         start = (ctx.profile.run or "").replace("{port}", "8000")
+        test = (ctx.profile.test or "").replace("{junit}", "junit.xml")
         reports = [turn.knowledge for turn in turns if turn.knowledge]
         return {
             "facts": self._facts(ctx, turns[-1].number),
             "gates": list(latest_gates.values()),
             "profile": ctx.profile,
             "start": start,
+            "test": test,
             "acceptance": acceptance,
             "tokens": sum(call.tokens_in + call.tokens_out for call in ctx.run.usage),
             "seconds": sum(call.seconds for call in ctx.run.usage),

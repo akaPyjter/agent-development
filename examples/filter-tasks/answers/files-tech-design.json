@@ -1,0 +1,45 @@
+{
+  "standards": [
+    {
+      "action": "add",
+      "section": "structure",
+      "text": "The tasks and their rules live in `todos.py`, which knows nothing about the web. `app.py` turns them into pages.",
+      "source": "code",
+      "file": "todos.py",
+      "quote": "The tasks, kept in memory.",
+      "why": "A rule about tasks written into a route would not hold for the next page."
+    },
+    {
+      "action": "add",
+      "section": "structure",
+      "text": "Pages are built on the server as HTML strings in `app.py`. The application ships no JavaScript.",
+      "source": "code",
+      "file": "app.py",
+      "quote": "Server-rendered HTML, no JavaScript.",
+      "why": "A script would be the first one, with its own build and tests."
+    },
+    {
+      "action": "add",
+      "section": "errors",
+      "text": "What a user typed is escaped with `html.escape` at the place where it is put into a page.",
+      "source": "code",
+      "file": "app.py",
+      "quote": "<span>{escape(task.title)}</span>",
+      "why": "A new page that forgets it lets a task title run as code."
+    },
+    {
+      "action": "add",
+      "section": "tests",
+      "text": "Unit tests go to `tests/unit/`, tests that call the application over HTTP to `tests/integration/`.",
+      "source": "own",
+      "why": "The test command runs these two folders."
+    },
+    {
+      "action": "add",
+      "section": "comments",
+      "text": "A new Python file opens with a docstring that says what it is for and from which spec folder it came.",
+      "source": "own",
+      "why": "The next change then starts from the right document."
+    }
+  ]
+}

@@ -94,6 +94,7 @@ DECIDE_YOURSELF = (
 # question is yours.
 FULL_AUTO: dict[str, tuple[Reply, ...]] = {
     "dirty": (Reply("continue"),),
+    "profile": (Reply("use", "Take the proposed commands", times=1),),
     "baseline": (Reply("skip_checks"),),
     "questions": (Reply("answer", "Take the recommended answers"),),
     "analysis": (
@@ -206,6 +207,18 @@ def after_step(run: Run, outcome: Outcome) -> Move:
                     Option(action="retry", label="I committed them, check again"),
                 ],
                 detail,
+            )
+        case Step.START, "no_profile":
+            return _ask(
+                Step.START,
+                "profile",
+                "How is this project set up and checked?",
+                [
+                    Option(action="use", label="Use these commands", style="primary"),
+                    Option(action="skip", label="Continue without them"),
+                ],
+                detail,
+                outcome.fields,
             )
         case Step.START, "baseline_red":
             return _ask(
@@ -385,6 +398,8 @@ def after_decision(run: Run, action: str, text: str, max_rounds: int, max_calls:
             return Move(Step.START, dirty_ok=True)
         case (("dirty" | "baseline"), "retry"):
             return Move(Step.START)
+        case "profile", ("use" | "skip"):
+            return Move(Step.START)  # the start checks read your answer
         case "baseline", "skip_checks":
             return Move(Step.START, skip_failing=True)
         case "questions", "answer":

@@ -7,6 +7,17 @@
 {% for turn in turns %}
 ## Turn {{ turn.number }}
 
+{% if read[turn.number] %}
+Skills read: {{ read[turn.number] | join(", ") }}.
+
+{% endif %}
+{% if plans[turn.number] %}
+### Plan
+
+{{ plans[turn.number] }}
+
+{% endif %}
+{% if turn.output %}
 **Status: {{ turn.output.status }}**
 
 {{ turn.output.summary }}
@@ -27,9 +38,26 @@
 {% endfor %}
 
 {% endif %}
+{% if turn.output.changed_checks %}
+### Checks that were changed or switched off
+
+{% for check in turn.output.changed_checks %}
+- `{{ check.file }}`{{ ": `" ~ check.quote ~ "`" if check.quote else "" }}. {{ check.why }}
+{% endfor %}
+
+{% endif %}
+{% if turn.output.learned %}
+### What it learned
+
+{% for point in turn.output.learned %}
+- {{ point }}
+{% endfor %}
+
+{% endif %}
 {% if turn.output.question %}
 **Question:** {{ turn.output.question }}
 
+{% endif %}
 {% endif %}
 {% if turn.challenges %}
 ### Challenges from the Analyst

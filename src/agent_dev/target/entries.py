@@ -26,7 +26,7 @@ MAX_TEXT = 300
 MAX_QUOTE = 160
 MAX_TITLE = 60  # of a section that the author names itself
 NOTES = "Notes"
-PROPOSED = "proposed by the Product Owner"
+PROPOSED = "proposed by the "  # followed by the role that keeps the file
 CODE_SOURCE = re.compile(r'^\s+Source: `([^`]+)`, "(.*)"$')
 
 
@@ -60,22 +60,27 @@ class EntryFile:
         max_entries: int,
         max_new: int = 0,  # at most this many when the file is created. 0: no limit of its own
         moves_need_source: bool = False,  # the section is a part of what an entry says
+        author: str = "Product Owner",  # who proposes what nothing proves
+        aliases: tuple[str, ...] = (),  # other names under which a repository may keep it
     ) -> None:
         self.name, self.prefix, self.new_file = name, prefix, new_file
         self.sections = sections
         self.max_entries, self.max_new = max_entries, max_new
         self.moves_need_source = moves_need_source
+        self.author, self.names = author, (name, *aliases)
         self._entry = re.compile(rf"^- \*\*({prefix}-\d+)\*\* (.*)$")
 
     # --- reading ---
 
     def is_it(self, path: str) -> bool:
-        return path.lower() == self.name.lower()
+        return path.lower() in (name.lower() for name in self.names)
 
     def find(self, repo: Path) -> Path | None:
-        """The file, however its name is written: SPEC.md, spec.md, ..."""
-        matches = (path for path in repo.iterdir() if self.is_it(path.name) and path.is_file())
-        return next(matches, None)
+        """The file, however its name is written: SPEC.md, spec.md, ... Its own name wins over
+        another one that it may have."""
+        order = [name.lower() for name in self.names]
+        matches = [path for path in repo.iterdir() if self.is_it(path.name) and path.is_file()]
+        return min(matches, key=lambda path: order.index(path.name.lower()), default=None)
 
     def entries(self, text: str) -> list[Entry]:
         lines = [line.rstrip("\r") for line in text.split("\n")]
@@ -95,6 +100,7 @@ class EntryFile:
                 if source := CODE_SOURCE.match(more):
                     file, quote = source.groups()
                 elif more.lstrip().startswith("Source:"):
+                    # also when another role wrote it, or a person who keeps the habit
                     proposed = more.lstrip().startswith(f"Source: {PROPOSED}")
                 else:
                     words.append(more.strip())
@@ -136,6 +142,7 @@ class EntryFile:
         pages: Collection[str] = (),
         decided: str = "",
         plans: str = "",
+        not_proof: str = "",
     ) -> FileReport:
         """Apply the changes whose source checks out. The others are reported, not written.
 
@@ -145,6 +152,8 @@ class EntryFile:
         `plans` is given when the entries say how the application is today. It is the folder of
         this run, whose story and mockups say how it is going to be: they are no proof then, and
         neither is a page or a proposal.
+        `not_proof` names that folder for entries that are rules: a page and a proposal are fine
+        there, a quote from the run's own documents is not.
         """
         path = self.find(repo)
         report = FileReport(file=path.name if path else self.name)
@@ -163,8 +172,10 @@ class EntryFile:
                 # An author may name an entry that it adds by the number it will get. So one that is
                 # left out keeps its number, and so does one that was removed a moment ago.
                 highest += 1
+            seen = set(pages) - {""}
+            unproven = plans or not_proof
             problem = self._problem(
-                repo, text, change, user_words, set(pages) - {""}, decided, plans
+                repo, text, change, user_words, seen, decided, bool(plans), unproven
             )
             if change.action != "add" and change.id not in known:
                 problem = "there is no such entry"  # nor may it be one that was added just now
@@ -229,6 +240,7 @@ class EntryFile:
         user_words: str,
         pages: set[str],
         decided: str,
+        today: bool,
         plans: str,
     ) -> str:
         """Why a change cannot be made, or an empty string."""
@@ -257,7 +269,7 @@ class EntryFile:
                 return ""  # its author withdraws it, or what proved it is gone
         if decided:
             return ""
-        if plans and change.source not in ("code", "user"):
+        if today and change.source not in ("code", "user"):
             return "only the code or the user can say how the application is today"
         if change.source == "own":
             if change.action == "add" or (change.action == "update" and old.proposed):
@@ -282,7 +294,7 @@ class EntryFile:
         if decided:
             return [first, f"  Source: {decided}, {date.today()}"]
         if change.source == "own":
-            return [first, f"  Source: {PROPOSED}, {date.today()}"]
+            return [first, f"  Source: {PROPOSED}{self.author}, {date.today()}"]
         if change.source == "user":
             place = f"user, {date.today()}"
         elif change.source == "web":

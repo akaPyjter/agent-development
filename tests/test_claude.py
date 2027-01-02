@@ -1,31 +1,33 @@
 """The connection to Claude, with made-up messages in place of the real program."""
 
 import json
+import subprocess
 
 import pytest
-from claude_agent_sdk import AssistantMessage, ResultMessage
+from claude_agent_sdk import AssistantMessage, ResultMessage, SystemMessage, ToolUseBlock
 from claude_agent_sdk.types import RateLimitEvent, RateLimitInfo
 
 from agent_dev.agents import claude
-from agent_dev.agents.claude import ClaudeRunner
+from agent_dev.agents.claude import SHELL_SETTINGS, ClaudeRunner
 from agent_dev.agents.roles import ROLES
 from agent_dev.agents.runner import AgentRequest, form_of
 from agent_dev.config import load_settings
 from agent_dev.core.errors import EnvironmentFailure, PlanLimitReached, SessionLost
 from agent_dev.core.models import Review
+from agent_dev.paths import SKILLS_DIR
 from agent_dev.stages import STAGES
 from agent_dev.stages.analysis.stage import FORMS
 from agent_dev.stages.challenges import ChallengeList, reply_model
 from agent_dev.target.evidence import address
 from agent_dev.target.knowledge import KnowledgeUpdate
-from agent_dev.target.project_files import ProjectFiles
+from agent_dev.target.project_files import ProjectFiles, StandardsKeeping
 
 WINDOWS_COMMAND_LINE = 32_767  # the schema travels on it
 
 
 @pytest.fixture(autouse=True)
 def installed(monkeypatch):
-    monkeypatch.setattr(claude, "_claude_code", lambda: "claude")
+    monkeypatch.setattr(claude, "claude_code", lambda: "claude")
 
 
 def request(tmp_path, role="challenger", **more):
@@ -223,10 +225,137 @@ def test_only_pages_that_were_found_or_known_can_be_opened(settings, tmp_path):
     assert set(answer.pages) == {"known.example", address(found), address(moved)}
 
 
+def init(mode="auto"):
+    return SystemMessage(subtype="init", data={"session_id": "s-9", "permissionMode": mode})
+
+
+def test_a_shell_gets_none_of_your_secrets_and_no_rule(settings, tmp_path, monkeypatch):
+    monkeypatch.setenv("MY_DATABASE_PASSWORD", "hunter2")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "kept")
+    monkeypatch.setenv("CLAUDE_CODE_MESSAGING_TOKEN", "of-the-session-that-started-us")
+    answer, seen = run(settings, request(tmp_path, role="developer"), init(), said(), result())
+    options = seen["options"]
+    assert options.permission_mode == "auto"
+    assert options.allowed_tools == ["WebSearch", "WebFetch"]  # the classifier judges the rest
+    assert options.env["MY_DATABASE_PASSWORD"] == ""
+    assert "CLAUDE_CONFIG_DIR" not in options.env  # Claude Code keeps what is its own
+    assert options.env["CLAUDE_CODE_MESSAGING_TOKEN"] == ""
+    assert options.env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "0"  # 1 would end auto mode
+    assert json.loads(options.settings) == SHELL_SETTINGS
+    matchers = [matcher.matcher for matcher in options.hooks["PreToolUse"]]
+    assert matchers == ["WebFetch", "Bash|PowerShell", "Write|Edit"]
+    assert answer.refused == ()
+
+    _, seen = run(settings, request(tmp_path, role="analyst"), init("dontAsk"), said(), result())
+    assert seen["options"].settings is None
+    assert "MY_DATABASE_PASSWORD" not in seen["options"].env
+
+
+def test_an_api_key_reaches_claude_code_and_no_command(settings, tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    settings(CLAUDE_AUTH="api_key")
+    with pytest.raises(EnvironmentFailure, match="into .env"):
+        run(settings, request(tmp_path, role="developer"), init(), said(), result())
+
+    settings(CLAUDE_AUTH="api_key", ANTHROPIC_API_KEY="sk-from-env-file")
+    asked = []
+
+    async def query(prompt, options):
+        helper = json.loads(options.settings)["apiKeyHelper"]
+        asked.append((options.env["ANTHROPIC_API_KEY"], subprocess.check_output(helper, text=True)))
+        for message in (init(), said(), result()):
+            yield message
+
+    ClaudeRunner(load_settings(), query).run(request(tmp_path, role="developer"))
+    assert asked == [("", "sk-from-env-file\n")]
+
+
+def test_the_guard_of_the_call_uses_what_the_role_may_write(settings, tmp_path):
+    async def query(prompt, options):
+        hooks = {m.matcher: m.hooks[0] for m in options.hooks["PreToolUse"]}
+        for path in ("docs/specs/001-x/02-story.md", "src/app.py"):
+            data = {"tool_input": {"file_path": path}, "tool_name": "Write"}
+            await hooks["Write|Edit"](data, None, None)
+        yield init()
+        yield said()
+        yield result()
+
+    answer = ClaudeRunner(load_settings(), query).run(request(tmp_path, role="developer"))
+    (refused,) = answer.refused
+    assert refused.startswith("`docs/specs/001-x/02-story.md`: You may not change")
+
+
+def test_a_shell_role_does_not_work_outside_auto_mode(settings, tmp_path):
+    with pytest.raises(EnvironmentFailure, match="did not start in auto mode"):
+        run(settings, request(tmp_path, role="developer"), init("default"), said(), result())
+
+
+@pytest.mark.parametrize(
+    ("messages", "error"),
+    [
+        ([init(), limit("rejected"), result(is_error=True, result="limit")], PlanLimitReached),
+        ([init()], EnvironmentFailure),
+    ],
+)
+def test_a_call_that_was_cut_off_names_its_session(settings, tmp_path, messages, error):
+    with pytest.raises(error) as caught:
+        run(settings, request(tmp_path, role="developer"), *messages)
+    assert caught.value.session == "s-9"
+
+
+def test_skills_come_from_the_plugin_and_must_load(settings, tmp_path):
+    asked = request(tmp_path, role="developer", skills=("agent-dev:test-first",))
+
+    async def query(prompt, options):
+        assert options.plugins == [{"type": "local", "path": str(SKILLS_DIR)}]
+        assert options.skills == ["agent-dev:test-first"] and "Skill" in options.tools
+        yield SystemMessage(
+            subtype="init",
+            data={"permissionMode": "auto", "skills": ["agent-dev:test-first", "other"]},
+        )
+        use = ToolUseBlock(id="1", name="Skill", input={"skill": "agent-dev:test-first"})
+        yield AssistantMessage(content=[use], model="claude-opus-5-6")
+        yield result()
+
+    answer = ClaudeRunner(load_settings(), query).run(asked)
+    assert answer.skills == ("agent-dev:test-first",)
+
+    missing = SystemMessage(subtype="init", data={"permissionMode": "auto", "skills": []})
+    with pytest.raises(EnvironmentFailure, match="did not load these skills"):
+        run(settings, asked, missing, said(), result())
+
+    _, seen = run(settings, request(tmp_path, role="developer"), init(), said(), result())
+    assert seen["options"].skills is None and "Skill" not in seen["options"].tools
+
+
 def test_every_form_fits_on_a_windows_command_line():
-    forms = [*FORMS.values(), ChallengeList, Review, KnowledgeUpdate, ProjectFiles]
+    forms = [
+        *FORMS.values(),
+        ChallengeList,
+        Review,
+        KnowledgeUpdate,
+        ProjectFiles,
+        StandardsKeeping,
+    ]
     for key, stage in STAGES.items():
         if stage.output_model and key != "analysis":
             forms += [stage.output_model, reply_model(stage.output_model)]
     for form in forms:
         assert len(json.dumps(form_of(form))) < WINDOWS_COMMAND_LINE / 2, form
+
+
+def test_the_guard_knows_which_ports_were_taken_before_the_call(settings, tmp_path, monkeypatch):
+    monkeypatch.setattr("agent_dev.agents.claude.listening_ports", lambda: frozenset({8765}))
+
+    async def query(prompt, options):
+        hooks = {m.matcher: m.hooks[0] for m in options.hooks["PreToolUse"]}
+        for port in (8765, 8123):
+            data = {"tool_input": {"command": f"curl localhost:{port}"}, "tool_name": "Bash"}
+            await hooks["Bash|PowerShell"](data, None, None)
+        yield init()
+        yield said()
+        yield result()
+
+    answer = ClaudeRunner(load_settings(), query).run(request(tmp_path, role="developer"))
+    (refused,) = answer.refused
+    assert refused.startswith("`curl localhost:8765`: Port 8765 belongs to a program")

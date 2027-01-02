@@ -111,6 +111,20 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def listening_ports() -> frozenset[int]:
+    """The TCP ports that programs of this computer listen on (Windows only)."""
+    if sys.platform != "win32":
+        return frozenset()
+    listed = subprocess.run(["netstat", "-an"], capture_output=True, check=True, timeout=60)
+    ports = set()
+    for line in listed.stdout.decode("ascii", errors="replace").splitlines():
+        fields = line.split()
+        # netstat names the state in the language of Windows: a listener is the one without a peer
+        if len(fields) >= 3 and fields[0] == "TCP" and fields[2] in ("0.0.0.0:0", "[::]:0"):
+            ports.add(int(fields[1].rsplit(":", 1)[1]))
+    return frozenset(ports)
+
+
 def _answers(url: str) -> bool:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
@@ -176,6 +190,60 @@ def read_junit(path: Path) -> list[CaseResult]:
     return cases
 
 
+_job: int | None = None  # the job of `kill_children_on_exit`, on Windows
+
+
+def child_processes() -> set[int]:
+    """The processes that this one started, directly or not, and that still run (Windows only)."""
+    if _job is None:
+        return set()
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessIdList(ctypes.Structure):
+        _fields_ = [
+            ("assigned", wintypes.DWORD),
+            ("listed", wintypes.DWORD),
+            ("ids", ctypes.c_size_t * 4096),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.QueryInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    )
+    found = ProcessIdList()
+    basic_process_id_list = 3
+    if not kernel32.QueryInformationJobObject(
+        _job, basic_process_id_list, ctypes.byref(found), ctypes.sizeof(found), None
+    ):
+        return set()
+    return set(found.ids[: found.listed]) - {os.getpid()}
+
+
+def stop_processes(pids: set[int]) -> int:
+    """End these processes. Returns how many were ended."""
+    if not pids or sys.platform != "win32":
+        return 0
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    terminate, stopped = 0x0001, 0
+    for pid in pids:
+        if handle := kernel32.OpenProcess(terminate, False, pid):
+            stopped += bool(kernel32.TerminateProcess(handle, 1))
+            kernel32.CloseHandle(handle)
+    return stopped
+
+
 def kill_children_on_exit() -> None:
     """Windows: put this process in a job, so its children die with it, even if it is killed."""
     if sys.platform != "win32":
@@ -233,4 +301,7 @@ def kill_children_on_exit() -> None:
     )
     if not ok or not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
         print(f"warning: child processes may outlive this one ({ctypes.get_last_error()})")
+        return
+    global _job
+    _job = job
     # The handle is never closed on purpose: Windows closes it when this process ends.
